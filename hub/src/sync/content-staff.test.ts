@@ -130,3 +130,25 @@ test("over-long names are truncated and over-long emails skipped", () => {
   assert.equal(out[0].name?.length, 200);
   assert.equal(skipped.count, 1);
 });
+
+test("emails the api's validator would reject are skipped, never sent", () => {
+  const skipped = { count: 0 };
+  const row = (email: string) => ({ email, name: null, active: true, has_content: true });
+  const out = selectContentStaff(
+    [
+      row("ok@church.org"),
+      row("Mixed.Case+tag@Church.org"),
+      row("admin@localhost"), // no TLD
+      row("no-at-sign"),
+      row("two words@church.org"),
+      row("a..b@church.org"),
+      row("@church.org"),
+    ],
+    skipped
+  );
+  assert.deepEqual(
+    out.map((s) => s.email),
+    ["mixed.case+tag@church.org", "ok@church.org"]
+  );
+  assert.equal(skipped.count, 5);
+});

@@ -12,6 +12,10 @@ export const MAX_EMAIL = 254;
 const REQUEST_TIMEOUT_MS = 10_000;
 export const SYNC_INTERVAL_MS = 60 * 60 * 1000;
 
+// The format zod's `.email()` enforces in the api (same pattern), so an address the api would
+// reject is skipped here instead of making the api 400 the whole list.
+const API_EMAIL = /^(?!\.)(?!.*\.\.)([A-Z0-9_'+\-.]*)[A-Z0-9_+-]@([A-Z0-9][A-Z0-9-]*\.)+[A-Z]{2,}$/i;
+
 export interface StaffRow {
   email: string;
   name: string | null;
@@ -26,7 +30,7 @@ export interface StaffEntry {
 
 // Pure. Active AND granted content; email lower-cased and de-duplicated; name
 // trimmed, capped at the api's limit, and omitted when blank. An email over the
-// api's limit is skipped (counted via `skipped`) so one bad row can never make
+// api's limit or not a valid address is skipped (counted via `skipped`) so one bad row can never make
 // the api reject the whole list, which would also block revocations.
 export function selectContentStaff(
   rows: StaffRow[],
@@ -38,7 +42,7 @@ export function selectContentStaff(
     if (!r.active || !r.has_content) continue;
     const email = r.email.trim().toLowerCase();
     if (!email || seen.has(email)) continue;
-    if (email.length > MAX_EMAIL) {
+    if (email.length > MAX_EMAIL || !API_EMAIL.test(email)) {
       skipped.count++;
       continue;
     }
@@ -135,7 +139,7 @@ async function pushOnce(deps: SyncDeps): Promise<void> {
     const skipped = { count: 0 };
     const staff = selectContentStaff(source.rows, skipped);
     if (skipped.count > 0) {
-      deps.log.warn({ skipped: skipped.count }, "skipped staff with an over-long email");
+      deps.log.warn({ skipped: skipped.count }, "skipped staff whose email the api would reject (too long or malformed)");
     }
     // An empty list is sent WITH allowEmpty only because the query succeeded
     // and the content app exists: otherwise revoking the last person would
