@@ -7,18 +7,20 @@ export interface AppRow {
   subdomain: string;
   icon: string | null;
   enabled: boolean;
+  // Set for an app hosted outside <subdomain>.<BASE_DOMAIN> (link only).
+  url: string | null;
 }
 
 export async function listEnabledApps(): Promise<AppRow[]> {
   const r = await pool.query<AppRow>(
-    "SELECT id, slug, name, subdomain, icon, enabled FROM apps WHERE enabled = true ORDER BY name"
+    "SELECT id, slug, name, subdomain, icon, enabled, url FROM apps WHERE enabled = true ORDER BY name"
   );
   return r.rows;
 }
 
 export async function getAppBySubdomain(subdomain: string): Promise<AppRow | null> {
   const r = await pool.query<AppRow>(
-    "SELECT id, slug, name, subdomain, icon, enabled FROM apps WHERE subdomain = $1",
+    "SELECT id, slug, name, subdomain, icon, enabled, url FROM apps WHERE subdomain = $1",
     [subdomain]
   );
   return r.rows[0] ?? null;
@@ -44,7 +46,7 @@ export async function getUser(userId: string): Promise<HubUser | null> {
 // so the switcher never advertises an app that would answer 403.
 export async function listAppsForUser(userId: string): Promise<AppRow[]> {
   const r = await pool.query<AppRow>(
-    `SELECT a.id, a.slug, a.name, a.subdomain, a.icon, a.enabled
+    `SELECT a.id, a.slug, a.name, a.subdomain, a.icon, a.enabled, a.url
        FROM apps a
        JOIN user_app_access ua ON ua.app_id = a.id
       WHERE ua.user_id = $1 AND a.enabled = true

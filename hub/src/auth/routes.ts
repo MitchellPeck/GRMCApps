@@ -2,7 +2,8 @@ import { FastifyInstance } from "fastify";
 import type { AuthorizationParameters } from "openid-client";
 import { getOidcClient, generators } from "./oidc";
 import { config } from "../config";
-import { subdomainFromHost } from "../apps/host";
+import { isForwardAuthProtected, subdomainFromHost } from "../apps/host";
+import { notifyStaffChanged } from "../sync/content-staff";
 import { decideAccess, roleHeader } from "../users/access-decision";
 import { decideLogin } from "../users/login-decision";
 import { normalizeEmail } from "../users/email";
@@ -102,6 +103,7 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
 
     if (decision.kind === "bind") {
       await bindGoogleIdentity(decision.userId, claims.sub, claims.email, name);
+      notifyStaffChanged();
     } else {
       await touchLogin(decision.userId, claims.email, name);
     }
@@ -154,6 +156,10 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
     const ctx = await loadVerifyContext(req.session.userId, subdomain);
     if (!ctx) return deny("Your account could not be found. Sign in again.");
     if (ctx.app_id === null) return deny("That address is not a GRMC app.");
+    // External apps (a url) sign people in themselves; the hub never vouches for them.
+    if (!isForwardAuthProtected({ subdomain, url: ctx.app_url })) {
+      return deny("That address is not a GRMC app.");
+    }
 
     const decision = decideAccess({
       userActive: ctx.user_active,

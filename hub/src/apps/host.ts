@@ -16,3 +16,19 @@ export function subdomainFromHost(host: string, baseDomain: string): string | nu
   const subdomain = host.slice(0, -suffix.length);
   return subdomain.length > 0 ? subdomain : null;
 }
+
+// An app with a `url` lives outside <subdomain>.<BASE_DOMAIN> (e.g. the content
+// admin, which signs people in with Google itself). The hub only links to it:
+// no Traefik router, no forward-auth, no /auth/verify decision.
+export interface AppLocation {
+  subdomain: string;
+  url: string | null;
+}
+
+export function isForwardAuthProtected(app: AppLocation): boolean {
+  return app.url === null;
+}
+
+export function appHref(app: AppLocation, baseDomain: string): string {
+  return app.url ?? `https://${app.subdomain}.${baseDomain}/`;
+}
