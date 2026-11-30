@@ -14,6 +14,8 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS active     boolean NOT NULL DEFAULT t
 ALTER TABLE users ADD COLUMN IF NOT EXISTS invited_at timestamptz NOT NULL DEFAULT now();
 ALTER TABLE users ADD COLUMN IF NOT EXISTS invited_by uuid REFERENCES users(id) ON DELETE SET NULL;
 
+ALTER TABLE apps  ADD COLUMN IF NOT EXISTS url        text;
+
 CREATE UNIQUE INDEX IF NOT EXISTS users_email_lower_idx ON users (lower(email));
 
 CREATE TABLE IF NOT EXISTS user_app_access (

@@ -11,6 +11,11 @@
 -- those with an explicit UPDATE if needed).
 \connect hub
 
+-- `url` marks an app hosted outside <subdomain>.<BASE_DOMAIN>: the hub links to
+-- it but never puts it behind forward-auth. The hub also adds this column on
+-- boot (users/schema.ts); whichever runs first wins, both are idempotent.
+ALTER TABLE apps ADD COLUMN IF NOT EXISTS url text;
+
 INSERT INTO apps (slug, name, subdomain, icon) VALUES
   ('whoami',          'Who Am I',        'whoami',    '👤'),
   ('social-posts',    'Social Posts',    'social',    '📣'),
@@ -19,4 +24,10 @@ INSERT INTO apps (slug, name, subdomain, icon) VALUES
   ('expenses',        'Expenses',        'expenses',  '🧾'),
   ('narthex-tv',      'Narthex TV',      'tv',        '📺'),
   ('site-previews',   'Website Previews', 'previews', '🎨')
+ON CONFLICT (slug) DO NOTHING;
+
+-- External: the content admin protects itself with Google sign-in. Nobody is
+-- granted it automatically; an administrator ticks it per person on /admin/users.
+INSERT INTO apps (slug, name, subdomain, icon, url) VALUES
+  ('content', 'Content Admin', 'content', '✍️', 'https://content.grmc.app')
 ON CONFLICT (slug) DO NOTHING;

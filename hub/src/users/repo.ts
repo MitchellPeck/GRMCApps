@@ -55,6 +55,7 @@ export interface VerifyContext {
   user_active: boolean;
   app_id: string | null;
   app_enabled: boolean | null;
+  app_url: string | null;
   has_grant: boolean;
 }
 
@@ -72,6 +73,7 @@ export async function loadVerifyContext(
             u.active                   AS user_active,
             a.id                       AS app_id,
             a.enabled                  AS app_enabled,
+            a.url                      AS app_url,
             (ua.user_id IS NOT NULL)   AS has_grant
        FROM users u
        LEFT JOIN apps a ON a.subdomain = $2

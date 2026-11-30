@@ -1,13 +1,13 @@
 import { FastifyInstance } from "fastify";
 import { config } from "../config";
-import { isSiblingOrigin } from "./host";
+import { appHref, isSiblingOrigin } from "./host";
 import { listAppsForUser, getUser, listActiveUsers, listUsersForApp } from "./registry";
 
 // Enabled AND granted to this user. Both the dashboard and the switcher use
 // this, so neither ever offers an app that answers 403.
 async function appsWithHosts(userId: string) {
   const apps = await listAppsForUser(userId);
-  return apps.map((a) => ({ ...a, host: `${a.subdomain}.${config.baseDomain}` }));
+  return apps.map((a) => ({ ...a, href: appHref(a, config.baseDomain) }));
 }
 
 export async function appRoutes(app: FastifyInstance): Promise<void> {
@@ -46,7 +46,7 @@ export async function appRoutes(app: FastifyInstance): Promise<void> {
     }
     if (!req.session.userId) return reply.code(401).send({ ok: false, error: "Not signed in." });
     const apps = (await appsWithHosts(req.session.userId)).map((a) => ({
-      slug: a.slug, name: a.name, subdomain: a.subdomain, icon: a.icon, url: `https://${a.host}/`,
+      slug: a.slug, name: a.name, subdomain: a.subdomain, icon: a.icon, url: a.href,
     }));
     return { ok: true, hubUrl: config.publicUrl, apps };
   });
