@@ -49,7 +49,10 @@ function deps(over: Partial<SyncDeps>): { d: SyncDeps; calls: { url: string; ini
   const d: SyncDeps = {
     url: "https://api.example/hub/staff",
     secret: "s",
-    loadRows: async () => [{ email: "a@b.org", name: null, active: true, has_content: true }],
+    loadRows: async () => ({
+      contentAppExists: true,
+      rows: [{ email: "a@b.org", name: null, active: true, has_content: true }],
+    }),
     fetchFn: (async (url: string, init: RequestInit) => {
       calls.push({ url, init });
       return new Response(null, { status: 204 });
@@ -61,7 +64,7 @@ function deps(over: Partial<SyncDeps>): { d: SyncDeps; calls: { url: string; ini
   return { d, calls };
 }
 
-test("push sends the signed body, never throws, and skips when unconfigured or empty", async () => {
+test("push sends the signed body, never throws, and skips when unconfigured", async () => {
   const ok = deps({});
   await pushContentStaff(ok.d);
   assert.equal(ok.calls.length, 1);
@@ -73,10 +76,57 @@ test("push sends the signed body, never throws, and skips when unconfigured or e
   await pushContentStaff(unset.d);
   assert.equal(unset.calls.length, 0);
 
-  const empty = deps({ loadRows: async () => [] });
-  await pushContentStaff(empty.d);
-  assert.equal(empty.calls.length, 0);
-
   const boom = deps({ fetchFn: (async () => { throw new Error("down"); }) as unknown as typeof fetch });
   await pushContentStaff(boom.d); // must resolve
+});
+
+async function sentBody(over: Partial<SyncDeps>): Promise<string[]> {
+  const { d, calls } = deps(over);
+  await pushContentStaff(d);
+  return calls.map((c) => String(c.init.body));
+}
+
+test("revoking the last user sends a signed empty list with allowEmpty", async () => {
+  const { d, calls } = deps({
+    loadRows: async () => ({
+      contentAppExists: true,
+      rows: [{ email: "a@b.org", name: null, active: false, has_content: true }],
+    }),
+  });
+  await pushContentStaff(d);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].init.body, '{"staff":[],"allowEmpty":true}');
+  const hdr = (calls[0].init.headers as Record<string, string>)["x-hub-signature"];
+  assert.equal(hdr, signBody("s", 1700000000, '{"staff":[],"allowEmpty":true}'));
+});
+
+test("a failed query or a missing content app sends nothing", async () => {
+  assert.deepEqual(
+    await sentBody({ loadRows: async () => { throw new Error("db down"); } }),
+    []
+  );
+  assert.deepEqual(
+    await sentBody({ loadRows: async () => ({ contentAppExists: false, rows: [] }) }),
+    []
+  );
+});
+
+test("a non-empty list never carries allowEmpty", async () => {
+  const [body] = await sentBody({});
+  assert.ok(!body.includes("allowEmpty"));
+});
+
+test("over-long names are truncated and over-long emails skipped", () => {
+  const skipped = { count: 0 };
+  const long = "x".repeat(300);
+  const out = selectContentStaff(
+    [
+      { email: "a@b.org", name: "  " + long + "  ", active: true, has_content: true },
+      { email: long + "@b.org", name: "Big", active: true, has_content: true },
+    ],
+    skipped
+  );
+  assert.equal(out.length, 1);
+  assert.equal(out[0].name?.length, 200);
+  assert.equal(skipped.count, 1);
 });

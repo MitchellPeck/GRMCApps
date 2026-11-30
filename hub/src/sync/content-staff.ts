@@ -7,6 +7,8 @@ import { createHmac } from "node:crypto";
 
 export const CONTENT_APP_SLUG = "content";
 export const MAX_STAFF = 2000;
+export const MAX_NAME = 200;
+export const MAX_EMAIL = 254;
 const REQUEST_TIMEOUT_MS = 10_000;
 export const SYNC_INTERVAL_MS = 60 * 60 * 1000;
 
@@ -23,16 +25,25 @@ export interface StaffEntry {
 }
 
 // Pure. Active AND granted content; email lower-cased and de-duplicated; name
-// omitted when blank.
-export function selectContentStaff(rows: StaffRow[]): StaffEntry[] {
+// trimmed, capped at the api's limit, and omitted when blank. An email over the
+// api's limit is skipped (counted via `skipped`) so one bad row can never make
+// the api reject the whole list, which would also block revocations.
+export function selectContentStaff(
+  rows: StaffRow[],
+  skipped: { count: number } = { count: 0 }
+): StaffEntry[] {
   const seen = new Set<string>();
   const out: StaffEntry[] = [];
   for (const r of rows) {
     if (!r.active || !r.has_content) continue;
     const email = r.email.trim().toLowerCase();
     if (!email || seen.has(email)) continue;
+    if (email.length > MAX_EMAIL) {
+      skipped.count++;
+      continue;
+    }
     seen.add(email);
-    const name = (r.name ?? "").trim();
+    const name = (r.name ?? "").trim().slice(0, MAX_NAME).trim();
     out.push(name ? { email, name } : { email });
   }
   return out.sort((a, b) => a.email.localeCompare(b.email));
@@ -49,8 +60,16 @@ export function buildPush(
   secret: string,
   nowSeconds: number
 ): { body: string; signature: string } {
-  const body = JSON.stringify({ staff });
+  // allowEmpty only ever accompanies a genuinely empty list.
+  const body = JSON.stringify(staff.length === 0 ? { staff, allowEmpty: true } : { staff });
   return { body, signature: signBody(secret, nowSeconds, body) };
+}
+
+export interface StaffSource {
+  // Whether the `content` row exists in the apps registry. If not, "nobody has
+  // content" is meaningless (the app was never registered), so we never send.
+  contentAppExists: boolean;
+  rows: StaffRow[];
 }
 
 export interface SyncLog {
@@ -61,14 +80,15 @@ export interface SyncLog {
 export interface SyncDeps {
   url: string | undefined;
   secret: string | undefined;
-  loadRows: () => Promise<StaffRow[]>;
+  loadRows: () => Promise<StaffSource>;
   fetchFn: typeof fetch;
   now: () => number; // ms
   log: SyncLog;
 }
 
-async function defaultRows(): Promise<StaffRow[]> {
+async function defaultRows(): Promise<StaffSource> {
   const { pool } = await import("../db");
+  const app = await pool.query(`SELECT 1 FROM apps WHERE slug = $1`, [CONTENT_APP_SLUG]);
   const r = await pool.query<StaffRow>(
     `SELECT u.email, u.name, u.active,
             EXISTS (
@@ -78,7 +98,7 @@ async function defaultRows(): Promise<StaffRow[]> {
        FROM users u`,
     [CONTENT_APP_SLUG]
   );
-  return r.rows;
+  return { contentAppExists: app.rows.length > 0, rows: r.rows };
 }
 
 function defaultDeps(): SyncDeps {
@@ -106,14 +126,20 @@ async function pushOnce(deps: SyncDeps): Promise<void> {
     return;
   }
   try {
-    const staff = selectContentStaff(await deps.loadRows());
-    // Never send allowEmpty automatically: an empty list (a bug, a bad
-    // revoke-all) would lock everyone out of the content admin. Clearing the
-    // last person must be done deliberately on the api side.
-    if (staff.length === 0) {
-      deps.log.warn({}, "no active user has content access; not pushing an empty list");
+    // A failed query throws into the catch below: nothing is sent.
+    const source = await deps.loadRows();
+    if (!source.contentAppExists) {
+      deps.log.warn({}, "the content app is not registered; not pushing");
       return;
     }
+    const skipped = { count: 0 };
+    const staff = selectContentStaff(source.rows, skipped);
+    if (skipped.count > 0) {
+      deps.log.warn({ skipped: skipped.count }, "skipped staff with an over-long email");
+    }
+    // An empty list is sent WITH allowEmpty only because the query succeeded
+    // and the content app exists: otherwise revoking the last person would
+    // never reach the api.
     if (staff.length > MAX_STAFF) {
       deps.log.warn({ count: staff.length }, `more than ${MAX_STAFF} staff; not pushing`);
       return;
