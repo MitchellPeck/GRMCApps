@@ -86,12 +86,12 @@ export async function buildDigests(
   // A group's graphics follow the owner of its next event, and only count while it has an event that isn't over.
   const groupMedia = await db.query(
     `SELECT m.description, m.gather_date::text AS d, g.id AS group_id, g.name AS group_name,
-            (SELECT e.owner_email FROM events e WHERE e.group_id = g.id AND NOT e.archived
+            (SELECT e.owner_email FROM events e WHERE e.group_id = g.id AND NOT e.archived AND e.breeze_missing_since IS NULL
               AND COALESCE(e.end_date, e.start_date) >= $4
               ORDER BY e.start_date NULLS LAST LIMIT 1) AS owner
        FROM media_assets m JOIN event_groups g ON g.id = m.group_id
       WHERE m.kind = 'collect' AND m.gather_date BETWEEN $3 AND $2 AND m.status <> ALL($1)
-        AND EXISTS (SELECT 1 FROM events e WHERE e.group_id = g.id AND NOT e.archived AND COALESCE(e.end_date, e.start_date) >= $4)
+        AND EXISTS (SELECT 1 FROM events e WHERE e.group_id = g.id AND NOT e.archived AND e.breeze_missing_since IS NULL AND COALESCE(e.end_date, e.start_date) >= $4)
       ORDER BY m.gather_date, m.description`, [DONE_MEDIA, soon, oldest, today]);
   for (const r of groupMedia.rows) {
     const overdue = r.d < today;

@@ -34,6 +34,7 @@ import { applyRulesToEvent, listSeries, setSeriesMode, syncBreeze } from "../pip
 import { createRule, deleteRule, listRules, updateRule } from "../pipeline/checklist-repo";
 import { buildDigests, digestText } from "../pipeline/digest";
 import { createEventMedia } from "../pipeline/repo";
+import { addGroupName, addToGroup, createGroupMedia, getGroup, listGroups, setDateTweak, takeOutOfGroup, updateGroup } from "../pipeline/groups";
 import { getIdentity } from "../identity";
 import { referenceDate } from "../schedule";
 import { GAP_THRESHOLDS, PLATFORMS, UPCOMING_DAYS } from "../pipeline/config";
@@ -449,10 +450,10 @@ export async function pipelineRoutes(app: FastifyInstance, opts: PipelineRouteOp
   // ── Media assets ──
   app.get("/api/pipeline/media", async (req) => guard(async () => {
     const q = req.query as Query;
-    const media = await listMedia(pool, {
+    const media = await listMedia(opts.db ?? pool, {
       from: dateParam(q, "from"), to: dateParam(q, "to"), eventId: q.eventId || undefined,
       assigneeEmail: q.assigneeEmail || undefined, statuses: listParam(q, "status", MEDIA_STATUSES),
-      unscheduled: flag(q, "unscheduled"), ids: listParam(q, "ids"),
+      unscheduled: flag(q, "unscheduled"), ids: listParam(q, "ids"), groupId: q.groupId || undefined,
     });
     return { ok: true, media };
   }));
@@ -533,6 +534,63 @@ async function breezeRoutes(app: FastifyInstance, opts: PipelineRouteOpts): Prom
     if (!input.ok) return input;
     const r = await createEventMedia(db, id(req), input.value);
     return r.ok ? { ok: true, ...r.value } : r;
+  }));
+
+  // ── Event groups ──
+  app.get("/api/pipeline/groups", async () => guard(async () =>
+    ({ ok: true, groups: await listGroups(db, await referenceDate(db)) })));
+
+  app.get("/api/pipeline/groups/:id", async (req) => guard(async () => {
+    const r = await getGroup(db, id(req));
+    return r.ok ? { ok: true, ...r.value } : r;
+  }));
+
+  app.patch("/api/pipeline/groups/:id", async (req) => guard(async () => {
+    const b = (req.body ?? {}) as { name?: unknown; details?: unknown; dateTweak?: unknown };
+    if (b.name !== undefined && typeof b.name !== "string") return { ok: false, error: "Name must be text." };
+    if (b.details !== undefined && typeof b.details !== "string") return { ok: false, error: "Details must be text." };
+    if (b.dateTweak !== undefined && typeof b.dateTweak !== "boolean") return { ok: false, error: "The date switch must be on or off." };
+    if (b.name !== undefined || b.details !== undefined) {
+      const u = await updateGroup(db, id(req), { name: b.name as string | undefined, details: b.details as string | undefined });
+      if (!u.ok) return u;
+    }
+    if (b.dateTweak !== undefined) {
+      const t = await setDateTweak(db, id(req), b.dateTweak, await referenceDate(db));
+      if (!t.ok) return t;
+    }
+    const r = await getGroup(db, id(req));
+    return r.ok ? { ok: true, ...r.value } : r;
+  }));
+
+  app.post("/api/pipeline/groups/:id/names", async (req) => guard(async () => {
+    const name = (req.body as { name?: unknown } | null)?.name;
+    if (typeof name !== "string" || !name.trim()) return { ok: false, error: "Type a name to add." };
+    const r = await addGroupName(db, id(req), name.trim());
+    if (!r.ok) return r;
+    const g = await getGroup(db, id(req));
+    return g.ok ? { ok: true, ...g.value } : g;
+  }));
+
+  app.post("/api/pipeline/groups/:id/media", async (req) => guard(async () => {
+    const input = parseMediaInput(req.body, "create");
+    if (!input.ok) return input;
+    const r = await createGroupMedia(db, id(req), input.value);
+    return r.ok ? { ok: true, ...r.value } : r;
+  }));
+
+  app.post("/api/pipeline/events/:id/group", async (req) => guard(async () => {
+    const b = (req.body ?? {}) as { groupId?: unknown; newName?: unknown };
+    const today = await referenceDate(db);
+    let r;
+    if (typeof b.groupId === "string" && b.groupId) r = await addToGroup(db, id(req), { groupId: b.groupId }, today);
+    else if (typeof b.newName === "string" && b.newName.trim()) r = await addToGroup(db, id(req), { newName: b.newName.trim() }, today);
+    else return { ok: false, error: "Pick a group or type a name for a new one." };
+    return r.ok ? { ok: true, group: r.value } : r;
+  }));
+
+  app.delete("/api/pipeline/events/:id/group", async (req) => guard(async () => {
+    const r = await takeOutOfGroup(db, id(req));
+    return r.ok ? { ok: true } : r;
   }));
 
   // The signed-in user's own digest, sent now. It never touches digest_last_slot / digest_last_sent_at,

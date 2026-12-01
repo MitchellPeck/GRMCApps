@@ -49,6 +49,14 @@ test("an overdue group graphic is in the owner's reminder with the group name an
   assert.equal(find(await buildDigests(pool, TODAY, null, BASE, DEF), A)?.overdue.length ?? 0, 0);
 });
 
+test("a group whose only upcoming event is missing from Breeze is not reminded about its graphic", async () => {
+  const e = await ev("Men's Breakfast", { owner: A, start: "2026-12-10", missing: true });
+  const g = (await pool.query("INSERT INTO event_groups (name) VALUES ('Men''s Breakfast') RETURNING id")).rows[0].id as string;
+  await pool.query("UPDATE events SET group_id = $2 WHERE id = $1", [e, g]);
+  await pool.query("INSERT INTO media_assets (group_id, description, type, gather_date, status) VALUES ($1,'IG feed','graphic','2026-11-28','needed')", [g]);
+  assert.equal(find(await buildDigests(pool, TODAY, null, BASE, DEF), A)?.overdue.length ?? 0, 0);
+});
+
 test("digestSlot", () => {
   assert.equal(digestSlot({ date: "2026-11-30", time: "07:59" }, ""), null);
   assert.equal(digestSlot({ date: "2026-11-30", time: "08:00" }, ""), "2026-11-30");

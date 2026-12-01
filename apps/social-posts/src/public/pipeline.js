@@ -180,7 +180,7 @@ function route() {
 
 function render() {
   var r = route();
-  var tabView = r.view === 'event' ? 'events' : r.view === 'gap' ? 'dashboard' : r.view;
+  var tabView = r.view === 'event' || r.view === 'group' ? 'events' : r.view === 'gap' ? 'dashboard' : r.view;
   document.querySelectorAll('#pl-tabs .tab').forEach(function(t){
     var on = t.getAttribute('data-view') === tabView;
     t.classList.toggle('active', on);
@@ -191,8 +191,8 @@ function render() {
   document.querySelector('.pl-toolbar').hidden = r.view === 'settings' || r.view === 'gracenotes';
   var main = $('pl-main');
   if (r.view !== 'gracenotes') main.onclick = main.onsubmit = main.onkeydown = null; // GraceNotes sets these on the shared container
-  if (r.view !== 'event') S.eventGraphics = {};
-  var views = { dashboard: renderDashboard, calendar: renderCalendar, board: renderBoard, events: renderEvents, event: renderEvent,
+  if (r.view !== 'event' && r.view !== 'group') S.eventGraphics = {};
+  var views = { dashboard: renderDashboard, calendar: renderCalendar, board: renderBoard, events: renderEvents, event: renderEvent, group: renderGroup,
     gap: renderGapList, recurring: renderRecurring, mine: renderMine, settings: renderSettings,
     gracenotes: function(m, a){ return window.GraceNotes.render(m, a); } };
   // Returned so callers can act once the view has finished drawing.
@@ -680,7 +680,8 @@ function renderEvents(main) {
       return '<section class="card"><h3 class="ct">'+title+'</h3>'+(hint ? '<p class="hint pl-under">'+hint+'</p>' : '')
         + (rows.length ? '<ul class="pl-events">'+rows.map(function(e){
             return '<li><a href="#event/'+encodeURIComponent(e.id)+'"><span class="pl-swatch" style="background:'+esc(e.color)+'"></span>'
-              + '<span class="pl-ev-name">'+esc(e.name)+(e.archived ? ' <span class="muted">(archived)</span>' : '')+'</span>'
+              + '<span class="pl-ev-name">'+esc(e.name)+(e.archived ? ' <span class="muted">(archived)</span>' : '')
+              + (e.groupId ? ' <span class="pl-grouptag" role="link" tabindex="0" data-act="goto-group" data-group="'+esc(e.groupId)+'" title="Open the group">'+esc(e.groupName)+'</span>' : '')+'</span>'
               + '<span class="muted">'+esc(rangeLabel(e.startDate, e.endDate))+'</span>'+eventBadges(e)
               + '<span class="pl-count">'+(e.itemCount || 0)+' post'+(e.itemCount === 1 ? '' : 's')+'</span></a></li>';
           }).join('')+'</ul>' : '<p class="empty">None yet.</p>')
@@ -741,6 +742,8 @@ function renderEvent(main, id) {
       + (e.source === 'breeze' ? ' <span class="pl-breeze">From Breeze'+(function(ids){ return ids.length ? ' · '+esc(ids.map(calendarName).join(', ')) : ''; })(e.breezeCalendarIds && e.breezeCalendarIds.length ? e.breezeCalendarIds : (e.breezeCalendarId ? [e.breezeCalendarId] : []))+'</span>' : '')+'</p>'
       + (eventBadges(e) ? '<p class="pl-gnrow">'+eventBadges(e)
           + (e.reviewNote ? ' <button class="btn-sm" type="button" data-act="mark-reviewed" data-id="'+esc(e.id)+'">Mark reviewed</button>' : '')+'</p>' : '')
+      + (e.groupId ? '<div class="pl-partof"><p><strong>Part of <a href="#group/'+encodeURIComponent(e.groupId)+'">'+esc(e.groupName)+'</a></strong></p>'
+          + (e.groupDetails ? '<p class="pl-notes">'+esc(e.groupDetails)+'</p>' : '') + '</div>' : '')
       + (e.notes ? '<p class="pl-notes">'+esc(e.notes)+'</p>' : '')
       + '<div class="pl-evimg">'
       + (/^https?:/i.test(e.imageUrl || '') ? '<img class="pl-evthumb" src="'+esc(e.imageUrl)+'" alt="Event image">' : '')
@@ -752,6 +755,8 @@ function renderEvent(main, id) {
           ? '<button class="btn-sm btn-sm-gold" type="button" data-act="plan-episode" data-id="'+esc(e.id)+'">Plan posts from an episode</button>' : '')
       + (e.kind === 'series' ? '<button class="btn-sm btn-sm-gold" type="button" data-act="plan-series" data-id="'+esc(e.id)+'">Plan posts with Claude</button>' : '')
       + '<button class="btn-sm" type="button" data-act="archive-event" data-id="'+esc(e.id)+'" data-archived="'+(e.archived ? '1' : '')+'">'+(e.archived ? 'Restore' : 'Archive')+'</button>'
+      + (e.groupId ? '<button class="btn-sm" type="button" data-act="take-out" data-id="'+esc(e.id)+'">Take out of group</button>'
+                   : '<button class="btn-sm" type="button" data-act="add-to-group" data-id="'+esc(e.id)+'">Add to a group</button>')
       + (!d.items.length && !graphics.length ? '<button class="btn-sm" type="button" data-act="apply-rules" data-id="'+esc(e.id)+'">Apply checklist rules</button>' : '')
       + '<button class="btn-sm btn-sm-gold" type="button" data-act="new-post" data-event="'+esc(e.id)+'">New post for this event</button></div></section>'
       + '<div id="pl-event-form"></div>'
@@ -769,7 +774,7 @@ function renderEvent(main, id) {
         : '<p class="empty">No posts yet. <button class="btn-sm" data-act="new-post" data-event="'+esc(e.id)+'">Plan the first one</button></p>')
       + '</section>';
 
-    html += eventGraphicsHtml(e, graphics) + groupGraphicsHtml(groupGraphics);
+    html += groupGraphicsHtml(groupGraphics) + eventGraphicsHtml(e, graphics);
 
     html += '<section class="card"><h3 class="ct">Media to gather</h3>'
       + (postMedia.length ? '<table class="pl-table"><thead><tr><th>Gather</th><th>What</th><th>Who</th><th>For post</th><th>Status</th></tr></thead><tbody>'
@@ -820,7 +825,7 @@ function eventGraphicRowHtml(x) {
 function groupGraphicsHtml(list) {
   if (!list.length) return '';
   return '<section class="card pl-evgraphics"><h3 class="ct">Group graphics</h3>'
-    + '<p class="hint pl-under">Shared with every event in <a href="#group/'+encodeURIComponent(list[0].groupId)+'">'+esc(list[0].groupName)+'</a>.</p>'
+    + '<p class="hint pl-under">Made once for every event in <a href="#group/'+encodeURIComponent(list[0].groupId)+'">'+esc(list[0].groupName)+'</a>. Change them on the group page.</p>'
     + list.map(function(x){
       return '<p><a href="#group/'+encodeURIComponent(x.groupId)+'">'+esc(x.description)+'</a> '
         + (x.gatherDate ? '<span class="muted">due '+esc(shortDate(x.gatherDate))+'</span> ' : '')+statusBadge(x.status, 'media')+'</p>';
@@ -837,11 +842,75 @@ function eventGraphicsHtml(e, graphics) {
 }
 function addEventGraphic(form) {
   var fd = new FormData(form), type = fd.get('graphicType');
-  api('POST', '/api/pipeline/events/' + encodeURIComponent(form.getAttribute('data-id')) + '/media',
+  api('POST', '/api/pipeline/' + (form.getAttribute('data-form') === 'group-graphic' ? 'groups/' : 'events/') + encodeURIComponent(form.getAttribute('data-id')) + '/media',
     { description: graphicLabel(type), type: 'graphic', graphicType: type, gatherDate: fd.get('gatherDate') || null })
     .then(function(){ toast('Graphic added.', 'ok'); render(); })
     .catch(function(err){ toast(err.message, 'err'); });
 }
+// ── Event groups ────────────────────────────────────────────────────────────
+// Events that come round on different dates share one graphic per type and one set of details.
+function renderGroup(main, id) {
+  return api('GET', '/api/pipeline/groups/' + encodeURIComponent(id)).then(function(d){
+    var g = d.group;
+    S.eventGraphics = {};
+    d.media.forEach(function(m){ S.eventGraphics[m.id] = m; });
+    var html = '<p class="pl-back"><a href="#events">Events</a></p>'
+      + '<section class="card"><form class="pl-form pl-groupname" data-form="group-name" data-id="'+esc(g.id)+'">'
+      + '<h3 class="ct">Group</h3><div class="field"><label for="gp-name">Name</label>'
+      + '<div class="pl-inlineform"><input id="gp-name" type="text" name="name" required value="'+esc(g.name)+'">'
+      + '<button class="btn-sm btn-sm-gold" type="submit">Save name</button></div></div></form>'
+      + '<p class="lbl">Also called</p>'
+      + '<p>'+(g.names.length ? g.names.map(function(n){ return '<span class="pl-nametag">'+esc(n)+'</span>'; }).join(' ') : '<span class="muted">No other names.</span>')+'</p>'
+      + '<p class="hint pl-under">An event with any of these names joins this group when it syncs from Breeze.</p>'
+      + '<form class="pl-madd pl-nameadd" data-form="group-name-add" data-id="'+esc(g.id)+'"><input type="text" name="name" placeholder="Another name for this group" aria-label="Another name for this group">'
+      + '<button class="btn-sm" type="submit">Add name</button></form></section>';
+    html += '<section class="card"><h3 class="ct">Dates</h3>'
+      + (d.events.length ? '<ul class="pl-events">'+d.events.map(function(e){
+          return '<li><a href="#event/'+encodeURIComponent(e.id)+'"><span class="pl-swatch" style="background:'+esc(e.color)+'"></span>'
+            + '<span class="pl-ev-name">'+esc(e.name)+(e.archived ? ' <span class="muted">(archived)</span>' : '')+'</span>'
+            + '<span class="muted">'+esc(rangeLabel(e.startDate, e.endDate))+'</span></a>'
+            + '<button class="btn-sm" type="button" data-act="take-out" data-id="'+esc(e.id)+'">Take out</button></li>';
+        }).join('')+'</ul>' : '<p class="empty">No events in this group.</p>')
+      + '</section>';
+    html += '<section class="card"><form class="pl-form" data-form="group-details" data-id="'+esc(g.id)+'">'
+      + '<h3 class="ct">Details for every event</h3>'
+      + '<p class="hint pl-under">Shared notes, key messages and background for drafting. Every event in the group uses them.</p>'
+      + '<div class="field"><label for="gp-details">Details</label><textarea id="gp-details" name="details">'+esc(g.details)+'</textarea></div>'
+      + '<div class="pl-form-msg"></div><div class="btn-row"><button class="btn btn-primary" type="submit">Save details</button></div></form></section>';
+    html += '<section class="card pl-evgraphics"><h3 class="ct">Graphics</h3>'
+      + '<p class="hint pl-under">One graphic of each kind, used for every event in the group.</p>'
+      + (d.media.length ? d.media.map(eventGraphicRowHtml).join('') : '<p class="empty">No graphics for this group yet.</p>')
+      + '<form class="pl-madd pl-gadd" data-form="group-graphic" data-id="'+esc(g.id)+'">'
+      + '<select name="graphicType" aria-label="Kind of graphic">'+graphicTypeOptions('')+'</select>'
+      + '<label class="pl-inline">Due <input type="date" name="gatherDate" aria-label="Due"></label>'
+      + '<button class="btn-sm btn-sm-gold" type="submit">Add graphic</button></form>'
+      + '<label class="check pl-tweak"><input type="checkbox" data-act="group-tweak" data-id="'+esc(g.id)+'"'+(g.dateTweak ? ' checked' : '')+'> Update the date on each graphic</label>'
+      + '<p class="hint pl-under">Adds a task to each coming date to change the date on the graphic. Turn it off to remove the tasks nobody has started.</p>'
+      + '</section>';
+    main.innerHTML = html;
+  });
+}
+
+function groupApi(method, path, body, ok) {
+  return api(method, path, body).then(function(){ if (ok) toast(ok, 'ok'); return refreshEvents().then(render); })
+    .catch(function(err){ toast(err.message, 'err'); });
+}
+
+// "Add to a group" on the event page: pick one, or type a name for a new one.
+function openAddToGroup(eventId) {
+  return api('GET', '/api/pipeline/groups').then(function(d){
+    $('pl-event-form').innerHTML = '<form class="card pl-form" data-form="add-to-group" data-id="'+esc(eventId)+'">'
+      + '<h3 class="ct">Add to a group</h3>'
+      + '<p class="hint pl-under">A group shares one graphic of each kind and one set of details across events on different dates.</p>'
+      + '<div class="row2"><div class="field"><label for="ag-pick">An existing group</label><select id="ag-pick" name="groupId"><option value="">Pick a group</option>'
+      + d.groups.map(function(g){ return '<option value="'+esc(g.id)+'">'+esc(g.name)+' ('+g.eventCount+' event'+(g.eventCount === 1 ? '' : 's')+')</option>'; }).join('')+'</select></div>'
+      + '<div class="field"><label for="ag-new">Or a new group</label><input id="ag-new" type="text" name="newName" placeholder="Name for the new group"></div></div>'
+      + '<div class="pl-form-msg"></div><div class="btn-row"><button class="btn btn-primary" type="submit">Add to group</button>'
+      + '<button class="btn btn-secondary" type="button" data-act="cancel-event-form">Cancel</button></div></form>';
+    $('ag-pick').focus();
+  }).catch(function(err){ toast(err.message, 'err'); });
+}
+
 // A date-and-time stamp in the viewer's own clock, e.g. "Tue Nov 24, 3:05pm".
 function whenLabel(iso) {
   var d = new Date(iso);
@@ -1186,9 +1255,9 @@ function checkMetricoolNow(btn) {
 
 function isCollected(m){ return m.status === 'captured' || m.status === 'edited'; }
 
-function readyBlockers(item, media) {
+function readyBlockers(item, media, groupFiles) {
   if (item.noMediaNeeded) return [];
-  if (!media.length) return ['no media is listed yet'];
+  if (!media.length && !(groupFiles && groupFiles.length)) return ['no media is listed yet'];
   return media.filter(function(m){ return !isCollected(m); })
     .map(function(m){ return m.description + ' (' + mediaLabel(m.status).toLowerCase() + ')'; });
 }
@@ -1382,7 +1451,7 @@ function deleteMedia(row) { deleteMediaById(row.getAttribute('data-media')); }
 function deleteMediaById(id) {
   var g = S.eventGraphics[id];
   if (g) {
-    if (!confirm('Remove “' + g.description + '” from this event?')) return;
+    if (!confirm('Remove “' + g.description + '” from this ' + (g.groupId ? 'group' : 'event') + '?')) return;
     api('DELETE', '/api/pipeline/media/' + encodeURIComponent(id)).then(function(){ toast('Graphic removed.', 'ok'); render(); })
       .catch(function(err){ toast(err.message, 'err'); });
     return;
@@ -1911,7 +1980,7 @@ function sendToMetricool() {
   } else if (!cur.caption.trim()) {
     $('pf-msg').innerHTML = '<div class="alert alert-err">Write or draft a caption first.</div>'; return;
   }
-  var blockers = readyBlockers(cur, drawer.media);
+  var blockers = readyBlockers(cur, drawer.media, (drawer.groupMedia || []).filter(hasFile));
   if (blockers.length && !confirm('Still waiting on: ' + blockers.join('; ') + '.\n\nSend to Metricool anyway?')) return;
   // Sending needs a saved post to mark as Scheduled afterwards.
   savePost(form, { quiet: true }).then(function(res){
@@ -2892,6 +2961,11 @@ document.addEventListener('click', function(e){
       var ri = Number(el.getAttribute('data-i'));
       changeRuleItems(el.closest('form'), function(items){ return removeRuleItem(items, ri); });
       break;
+    case 'add-to-group': openAddToGroup(el.getAttribute('data-id')); break;
+    case 'take-out':
+      if (!confirm('Take this event out of its group? It keeps its own posts, and stops using the group’s graphics and details.')) return;
+      groupApi('DELETE', '/api/pipeline/events/' + encodeURIComponent(el.getAttribute('data-id')) + '/group', undefined, 'Taken out of the group.');
+      break;
     case 'keep-event':
       api('PATCH', '/api/pipeline/events/' + encodeURIComponent(el.getAttribute('data-id')), { breezeMissingSince: null, breezeKept: true })
         .then(function(){ toast('Kept. Breeze syncs won’t flag it again.', 'ok'); render(); }).catch(function(err){ toast(err.message, 'err'); });
@@ -2923,6 +2997,11 @@ document.addEventListener('change', function(e){
   var act = el.getAttribute('data-act');
   if (act === 'toggle-cancelled') { storeSet('pipeline.boardCancelled', el.checked); return render(); }
   if (act === 'toggle-archived') { storeSet('pipeline.eventsArchived', el.checked); return render(); }
+  if (act === 'group-tweak') {
+    return api('PATCH', '/api/pipeline/groups/' + encodeURIComponent(el.getAttribute('data-id')), { dateTweak: el.checked })
+      .then(function(){ toast(el.checked ? 'Each coming date now has a task to update the date.' : 'Date tasks nobody started are removed.', 'ok'); render(); })
+      .catch(function(err){ toast(err.message, 'err'); render(); });
+  }
   if (act === 'dr-kind') return showDraftingFields(el.closest('form'));
   if (act === 'bz-cal') return saveCalendars();
   if (act === 'series-mode') return saveSeriesMode(el);
@@ -2968,7 +3047,20 @@ document.addEventListener('submit', function(e){
   e.preventDefault();
   if (kind === 'content') return saveContent(form);
   if (kind === 'media') return addMedia(form);
-  if (kind === 'event-graphic') return addEventGraphic(form);
+  if (kind === 'event-graphic' || kind === 'group-graphic') return addEventGraphic(form);
+  if (kind === 'group-name') return groupApi('PATCH', '/api/pipeline/groups/' + encodeURIComponent(form.getAttribute('data-id')), { name: String(new FormData(form).get('name')).trim() }, 'Name saved.');
+  if (kind === 'group-details') return groupApi('PATCH', '/api/pipeline/groups/' + encodeURIComponent(form.getAttribute('data-id')), { details: new FormData(form).get('details') }, 'Details saved.');
+  if (kind === 'group-name-add') {
+    var gn = String(new FormData(form).get('name') || '').trim();
+    if (!gn) return;
+    return groupApi('POST', '/api/pipeline/groups/' + encodeURIComponent(form.getAttribute('data-id')) + '/names', { name: gn }, 'Name added.');
+  }
+  if (kind === 'add-to-group') {
+    var agd = new FormData(form), agbody = agd.get('groupId') ? { groupId: agd.get('groupId') } : { newName: String(agd.get('newName') || '').trim() };
+    return api('POST', '/api/pipeline/events/' + encodeURIComponent(form.getAttribute('data-id')) + '/group', agbody)
+      .then(function(){ toast('Added to the group.', 'ok'); return refreshEvents().then(render); })
+      .catch(function(err){ form.querySelector('.pl-form-msg').innerHTML = '<div class="alert alert-err">'+esc(err.message)+'</div>'; });
+  }
   if (kind === 'recurrence') return saveRecurrence(form);
   if (kind === 'settings') return saveSettings(form);
   if (kind === 'breeze') return saveBreezeSettings(form);
