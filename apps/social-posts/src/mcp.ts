@@ -91,7 +91,7 @@ export const TOOLS: Tool[] = [
   },
   {
     name: "get_post", readOnly: true,
-    description: "One post in full: the post, its media (things to collect and attached files), where its caption came from, and the recurring post it belongs to.",
+    description: "One post in full: the post, its media (things to collect and attached files), the graphics of its event's group (groupMedia), where its caption came from, and the recurring post it belongs to.",
     inputSchema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
     run: async (a, { db }) => {
       const r = await getContent(db, String(a.id || ""));
@@ -101,18 +101,19 @@ export const TOOLS: Tool[] = [
   },
   {
     name: "list_events", readOnly: true,
-    description: "The events posts are grouped under (a series, a campaign, a one-off event), with their ids, dates, owner and notes. Each says where it came from (source: manual or breeze) and, for Breeze events, breezeMissingSince when Breeze no longer lists it.",
+    description: "The events posts are grouped under (a series, a campaign, a one-off event), with their ids, dates, owner and notes. An event that repeats under the same name may be in a group (groupId, groupName, groupDetails): the group shares one graphic per type and its details. Each says where it came from (source: manual or breeze) and, for Breeze events, breezeMissingSince when Breeze no longer lists it.",
     inputSchema: { type: "object", properties: { includeArchived: { type: "boolean" } } },
     run: async (a, { db }) => ({ events: await listEvents(db, a.includeArchived === true ? {} : { archived: false }) }),
   },
   {
     name: "list_media", readOnly: true,
-    description: "Media and graphics to collect (photos, video, event covers), for posts and for events themselves (event-level graphics have eventId, graphicType and onEvent true, and no post), with when and where it's being captured and who is on it. With no dates, the next 30 days.",
+    description: "Media and graphics to collect (photos, video, event covers), for posts and for events themselves (event-level graphics have eventId, graphicType and onEvent true, and no post; a group's graphics, shared by every event in the group, have groupId and groupName and no event or post), with when and where it's being captured and who is on it. With no dates, the next 30 days.",
     inputSchema: { type: "object", properties: {
       from: date, to: date,
       status: { type: "array", items: { type: "string", enum: MEDIA_STATUSES } },
       assigneeEmail: { type: "string" },
       unscheduled: { type: "boolean", description: "Only media with no capture date yet." },
+      groupId: { type: "string", description: "Only this event group's graphics." },
     } },
     run: async (a, { db }) => {
       const today = await referenceDate(db);
@@ -121,6 +122,7 @@ export const TOOLS: Tool[] = [
         from: unscheduled ? undefined : dateArg(a, "from") ?? today,
         to: unscheduled ? undefined : dateArg(a, "to") ?? addDays(today, 30),
         unscheduled, statuses: listArg(a, "status", MEDIA_STATUSES), assigneeEmail: str(a, "assigneeEmail"),
+        groupId: str(a, "groupId"),
       });
       return { today, count: media.length, media };
     },

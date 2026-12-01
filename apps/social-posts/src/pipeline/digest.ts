@@ -36,7 +36,7 @@ export async function buildDigests(
   const oldest = addDays(today, -OVERDUE_DAYS);
   const byOwner = new Map<string, Digest>();
   // Anything with nobody to send it to is left out: there is no one to remind.
-  const add = (owner: string, list: ListKey, text: string, eventId: string | null) => {
+  const add = (owner: string, list: ListKey, text: string, eventId: string | null, groupId: string | null = null) => {
     const to = (owner || "").trim() || defaultOwner.trim();
     if (!to) return;
     const key = to.toLowerCase();
@@ -45,7 +45,7 @@ export async function buildDigests(
       d = { to, overdue: [], dueSoon: [], newEvents: [], nowRepeating: [], removed: [], noChecklist: [] };
       byOwner.set(key, d);
     }
-    d[list].push({ text, url: eventId ? `${base}/#event/${eventId}` : `${base}/#calendar` });
+    d[list].push({ text, url: groupId ? `${base}/#group/${groupId}` : eventId ? `${base}/#event/${eventId}` : `${base}/#calendar` });
   };
   const when = (d: string) => formatMonthDayYear(d);
   const where = (name: string | null) => (name ? ` (${name})` : "");
@@ -74,13 +74,29 @@ export async function buildDigests(
        FROM media_assets m
        LEFT JOIN content_items c ON c.id = m.content_item_id
        LEFT JOIN events e ON e.id = COALESCE(m.event_id, c.event_id)
-      WHERE m.kind = 'collect' AND m.gather_date BETWEEN $3 AND $2 AND m.status <> ALL($1)
+      WHERE m.kind = 'collect' AND m.group_id IS NULL AND m.gather_date BETWEEN $3 AND $2 AND m.status <> ALL($1)
         AND (c.id IS NULL OR c.status <> 'cancelled') AND COALESCE(e.archived, false) = false
       ORDER BY m.gather_date, m.description`, [DONE_MEDIA, soon, oldest]);
   for (const r of media.rows) {
     const overdue = r.d < today;
     add(r.owner, overdue ? "overdue" : "dueSoon",
       `Graphic "${r.description}"${where(r.event_name)}: ${overdue ? "was due" : "due"} ${when(r.d)}`, r.event_id);
+  }
+
+  // A group's graphics follow the owner of its next event, and only count while it has an event that isn't over.
+  const groupMedia = await db.query(
+    `SELECT m.description, m.gather_date::text AS d, g.id AS group_id, g.name AS group_name,
+            (SELECT e.owner_email FROM events e WHERE e.group_id = g.id AND NOT e.archived
+              AND COALESCE(e.end_date, e.start_date) >= $4
+              ORDER BY e.start_date NULLS LAST LIMIT 1) AS owner
+       FROM media_assets m JOIN event_groups g ON g.id = m.group_id
+      WHERE m.kind = 'collect' AND m.gather_date BETWEEN $3 AND $2 AND m.status <> ALL($1)
+        AND EXISTS (SELECT 1 FROM events e WHERE e.group_id = g.id AND NOT e.archived AND COALESCE(e.end_date, e.start_date) >= $4)
+      ORDER BY m.gather_date, m.description`, [DONE_MEDIA, soon, oldest, today]);
+  for (const r of groupMedia.rows) {
+    const overdue = r.d < today;
+    add(r.owner, overdue ? "overdue" : "dueSoon",
+      `Graphic "${r.description}"${where(r.group_name)}: ${overdue ? "was due" : "due"} ${when(r.d)}`, null, r.group_id);
   }
 
   // Breeze events: new since the last email (the first one only looks 30 days ahead), then repeats, removals, gaps.

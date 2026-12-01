@@ -328,6 +328,8 @@ export async function getContentRow(db: Db, id: string): Promise<ContentRow | nu
 
 export interface ContentDetail {
   item: ContentRow; media: MediaRow[];
+  /** The graphics of the group this post's event is in, shown after its own media. They belong to the group. */
+  groupMedia: MediaRow[];
   /** Where the caption came from, when the automated drafting wrote it. */
   source: { kind: "series"; seriesName: string; postNumber: number } | { kind: "run"; run: string; key: string; draftedAt: string } | null;
   /** The recurring post this is one occurrence of. */
@@ -338,6 +340,10 @@ export async function getContent(db: Db, id: string): Promise<Result<ContentDeta
   const item = await getContentRow(db, id);
   if (!item) return fail("Post not found.");
   const media = await listMedia(db, { contentItemId: id });
+  const groupMedia = item.eventId
+    ? (await db.query(
+        `${MEDIA_SELECT} WHERE ma.group_id = (SELECT x.group_id FROM events x WHERE x.id = $1) ORDER BY ma.created_at`, [item.eventId])).rows.map(mediaOf)
+    : [];
   let source: ContentDetail["source"] = null;
   if (item.seriesId != null && item.postIdx != null) {
     const s = await db.query("SELECT name FROM series WHERE id = $1", [item.seriesId]);
@@ -357,7 +363,7 @@ export async function getContent(db: Db, id: string): Promise<Result<ContentDeta
       }) };
     }
   }
-  return { ok: true, value: { item, media, source, recurrence } };
+  return { ok: true, value: { item, media, groupMedia, source, recurrence } };
 }
 
 const CONTENT_COLUMNS: Record<string, string> = {
@@ -528,6 +534,8 @@ export async function deleteContent(db: Db, id: string): Promise<Result<{ mediaD
 export interface MediaFilters {
   from?: string; to?: string; eventId?: string; assigneeEmail?: string; statuses?: string[];
   unscheduled?: boolean; contentItemId?: string; ids?: string[]; includeCancelled?: boolean;
+  /** One group's graphics. */
+  groupId?: string;
 }
 
 /** One post's media in its Media-field order; elsewhere media means things to collect. */
@@ -539,7 +547,13 @@ export async function listMedia(db: Db, f: MediaFilters): Promise<MediaRow[]> {
   if (f.from) add("ma.gather_date >= ?", f.from);
   if (f.to) add("ma.gather_date <= ?", f.to);
   if (f.unscheduled) where.push("ma.gather_date IS NULL");
-  if (f.eventId) add("COALESCE(ma.event_id, ci.event_id) = ?", f.eventId);
+  // An event's own graphics and posts' media, and the graphics of the group it is in.
+  if (f.eventId) {
+    vals.push(f.eventId);
+    where.push(`(COALESCE(ma.event_id, ci.event_id) = $${vals.length}
+      OR ma.group_id = (SELECT x.group_id FROM events x WHERE x.id = $${vals.length}))`);
+  }
+  if (f.groupId) add("ma.group_id = ?", f.groupId);
   if (f.assigneeEmail) add("lower(ma.assignee_email) = lower(?)", f.assigneeEmail);
   if (f.statuses && f.statuses.length) add("ma.status = ANY(?)", f.statuses);
   if (f.contentItemId) add("ma.content_item_id = ?", f.contentItemId);
@@ -547,6 +561,10 @@ export async function listMedia(db: Db, f: MediaFilters): Promise<MediaRow[]> {
   // Event-level graphics have no post to be cancelled; an archived event's drop out instead.
   if (!f.includeCancelled && !f.contentItemId && !f.eventId) {
     where.push("(ci.id IS NULL OR ci.status <> 'cancelled')", "(ma.event_id IS NULL OR NOT e.archived)");
+  }
+  // A group's graphics leave with the group's last live event, as an event's do with its event.
+  if (!f.includeCancelled && !f.contentItemId && !f.eventId && !f.groupId) {
+    where.push("(ma.group_id IS NULL OR EXISTS (SELECT 1 FROM events ge WHERE ge.group_id = ma.group_id AND NOT ge.archived))");
   }
   // Attachments aren't things to gather: capture calendars, My work, event
   // tables and gap alerts never see them. A post's own media includes them.
@@ -667,9 +685,19 @@ export async function dashboardSummary(db: Db, today: string) {
 }
 
 export async function dashboardGaps(db: Db, today: string): Promise<{ today: string; gaps: Gap[] }> {
+  // A post of a grouped event counts the group's graphics as its media.
+  const groupGraphics = new Map<string, number>(
+    (await db.query(
+      `SELECT e.id, count(ma.id)::int AS n FROM events e JOIN media_assets ma ON ma.group_id = e.group_id GROUP BY e.id`,
+    )).rows.map((r) => [r.id as string, r.n as number]));
   const items = (await listContent(db, {})).map((i) => ({
-    id: i.id, publishDate: i.publishDate, status: i.status, noMediaNeeded: i.noMediaNeeded, mediaCount: i.mediaTotal + i.attachmentCount,
+    id: i.id, publishDate: i.publishDate, status: i.status, noMediaNeeded: i.noMediaNeeded,
+    mediaCount: i.mediaTotal + i.attachmentCount + (i.eventId ? groupGraphics.get(i.eventId) ?? 0 : 0),
   }));
+  // A group's graphics follow its group: alive while it has a non-archived event that is not over.
+  const liveGroups = new Set<string>((await db.query(
+    `SELECT DISTINCT group_id FROM events WHERE group_id IS NOT NULL AND NOT archived AND breeze_missing_since IS NULL
+        AND COALESCE(end_date, start_date) >= $1`, [today])).rows.map((r) => r.group_id as string));
   // One row per event: its post and event-level graphic counts, for the event gaps.
   const evRows = (await db.query(
     `SELECT e.id, e.name, e.source, e.start_date, e.archived, e.breeze_missing_since,
@@ -686,6 +714,7 @@ export async function dashboardGaps(db: Db, today: string): Promise<{ today: str
     id: m.id, contentItemId: m.contentItemId, gatherDate: m.gatherDate, status: m.status,
     itemPublishDate: m.itemPublishDate, itemStatus: m.itemStatus,
     eventLive: m.onEvent ? !!(m.eventId && live.get(m.eventId)) : true,
+    onGroup: !!m.groupId, groupLive: !!(m.groupId && liveGroups.has(m.groupId)),
   }));
   return { today, gaps: computeGaps(items, media, today, GAP_THRESHOLDS, events) };
 }

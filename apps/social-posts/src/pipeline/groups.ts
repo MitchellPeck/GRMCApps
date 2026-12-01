@@ -371,3 +371,8 @@ export async function refreshGroupDueDates(c: Db, groupId: string | null, today:
     [groupId, today]);
   return r.rowCount ?? 0;
 }
+
+/** What drafting knows about an event: the group's shared details, a blank line, then the event's own notes. */
+export function eventContext(groupDetails: string | null | undefined, notes: string | null | undefined): string {
+  return [groupDetails, notes].map((x) => (x || "").trim()).filter(Boolean).join("\n\n");
+}

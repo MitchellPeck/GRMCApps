@@ -34,3 +34,20 @@ export async function gatherSendMedia(b: SendMediaInput, deps: SendMediaDeps): P
   }
   return out;
 }
+
+/**
+ * The files of the graphics shared by the group of this post's event, for a post that has no file of its
+ * own. Done graphics and ones still waiting on a file both count only once they have a file.
+ */
+export async function gatherGroupSendMedia(
+  db: { query: (sql: string, vals?: unknown[]) => Promise<{ rows: any[] }> }, contentItemId: string,
+): Promise<Array<{ approvedImageId?: string; imageUrl?: string }>> {
+  const r = await db.query(
+    `SELECT ma.approval_id, ma.file_link, ma.file_type
+       FROM content_items ci
+       JOIN events e ON e.id = ci.event_id
+       JOIN media_assets ma ON ma.group_id = e.group_id
+      WHERE ci.id = $1 AND (ma.approval_id IS NOT NULL OR (ma.file_link <> '' AND ma.file_type <> ''))
+      ORDER BY ma.created_at, ma.id`, [contentItemId]);
+  return r.rows.map((x) => (x.approval_id != null ? { approvedImageId: String(x.approval_id) } : { imageUrl: String(x.file_link) }));
+}

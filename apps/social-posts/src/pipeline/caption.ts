@@ -16,6 +16,7 @@ import { SourceContent, buildDraftPrompt } from "./prompt";
 import { resolveSource } from "./sources";
 import { logDraft } from "./history";
 import { ContentRow, getContentRow } from "./repo";
+import { eventContext } from "./groups";
 
 export interface DraftRequest {
   contentItemId: string | null; title: string; brief: string; phase: string; eventId: string | null;
@@ -50,14 +51,14 @@ export function parseDraftRequest(raw: unknown, opts: { preview?: boolean } = {}
 /** The profile in force and its source item. Throws if a source service fails. */
 export async function resolveForDraft(pool: Pool, req: DraftRequest) {
   const ev = req.eventId
-    ? (await pool.query("SELECT name, kind, notes, drafting, start_date::text, end_date::text FROM events WHERE id = $1", [req.eventId])).rows[0]
+    ? (await pool.query("SELECT name, kind, notes, (SELECT g.details FROM event_groups g WHERE g.id = events.group_id) AS group_details, drafting, start_date::text, end_date::text FROM events WHERE id = $1", [req.eventId])).rows[0]
     : null;
   const rec = req.contentItemId
     ? (await pool.query(
         "SELECT r.drafting FROM content_items ci JOIN recurrences r ON r.id = ci.recurrence_id WHERE ci.id = $1", [req.contentItemId])).rows[0]
     : null;
   const effective: Effective = effectiveProfile(
-    ev ? { notes: ev.notes || "", drafting: ev.drafting || {} } : null,
+    ev ? { notes: eventContext(ev.group_details, ev.notes), drafting: ev.drafting || {} } : null,
     rec ? { drafting: rec.drafting || {} } : null,
     { drafting: req.drafting },
   );

@@ -2,7 +2,10 @@ import { strict as assert } from "node:assert";
 import { test, before, beforeEach, after } from "node:test";
 import { Pool } from "pg";
 import { SCHEMA_SQL } from "./schema";
-import { createEvent } from "./pipeline/repo";
+import { createContent, createEvent, dashboardGaps, getContent, listMedia } from "./pipeline/repo";
+import { gatherGroupSendMedia } from "./metricool-media";
+import { resolveForDraft } from "./pipeline/caption";
+import { eventContext } from "./pipeline/groups";
 import { applyChecklist } from "./pipeline/checklist-repo";
 import { ChecklistItem } from "./pipeline/checklist";
 import {
@@ -308,4 +311,90 @@ test("createGroup refuses a name another group already has", async () => {
   await createGroup(pool, "Alpha Night");
   await assert.rejects(createGroup(pool, " alpha night "), /Alpha Night/);
   assert.equal(await count("event_groups"), 1);
+});
+
+// ── Task 4: group graphics in reminders, Claude, drafting and posts ──────────
+async function grouped(name: string, start = "2026-12-10", o: { details?: string; notes?: string; archived?: boolean } = {}) {
+  const g = await createGroup(pool, name);
+  if (o.details) await pool.query("UPDATE event_groups SET details = $2 WHERE id = $1", [g.id, o.details]);
+  const e = await createEvent(pool, { name, startDate: start, notes: o.notes ?? "", archived: o.archived });
+  await pool.query("UPDATE events SET group_id = $2 WHERE id = $1", [e.id, g.id]);
+  return { g, e };
+}
+
+test("listMedia for an event includes its group's graphics; a groupId filter finds them", async () => {
+  const { g, e } = await grouped("Men's Breakfast");
+  const other = await createEvent(pool, { name: "Other" });
+  const m = await createGroupMedia(pool, g.id, { description: "IG feed", type: "graphic", graphicType: "ig-feed" });
+  assert.ok(m.ok);
+  assert.deepEqual((await listMedia(pool, { eventId: e.id })).map((x) => x.id), [m.value.media.id]);
+  assert.deepEqual(await listMedia(pool, { eventId: other.id }), []);
+  assert.deepEqual((await listMedia(pool, { groupId: g.id })).map((x) => x.groupName), ["Men's Breakfast"]);
+});
+
+test("group media in unfiltered lists drop out once every event in the group is archived", async () => {
+  const { g, e } = await grouped("Gone Group");
+  const m = await createGroupMedia(pool, g.id, { description: "IG feed", type: "graphic" });
+  assert.ok(m.ok);
+  assert.equal((await listMedia(pool, {})).length, 1);
+  await pool.query("UPDATE events SET archived = true WHERE id = $1", [e.id]);
+  assert.equal((await listMedia(pool, {})).length, 0);
+});
+
+test("a grouped event's post with no media of its own is not in no-media when the group has a graphic", async () => {
+  const { g, e } = await grouped("Breakfast");
+  const p = await createContent(pool, { title: "Breakfast post", eventId: e.id, publishDate: "2026-12-08" }, "t@x");
+  assert.ok(p.ok);
+  const ids = async () => (await dashboardGaps(pool, "2026-12-01")).gaps.find((x) => x.key === "no-media")!.ids;
+  assert.ok((await ids()).includes(p.value.id));
+  await createGroupMedia(pool, g.id, { description: "IG feed", type: "graphic" });
+  assert.ok(!(await ids()).includes(p.value.id));
+});
+
+test("an overdue group graphic is a gap while the group has an upcoming event, and not after", async () => {
+  const { g, e } = await grouped("Breakfast", "2026-12-10");
+  const m = await createGroupMedia(pool, g.id, { description: "IG feed", type: "graphic", gatherDate: "2026-11-28" });
+  assert.ok(m.ok);
+  const overdue = async () => (await dashboardGaps(pool, "2026-12-01")).gaps.find((x) => x.key === "overdue-media")!.ids;
+  assert.ok((await overdue()).includes(m.value.media.id));
+  await pool.query("UPDATE events SET start_date = '2026-11-20' WHERE id = $1", [e.id]);
+  assert.ok(!(await overdue()).includes(m.value.media.id));
+});
+
+test("a post's detail lists the group's graphics apart from its own media", async () => {
+  const { g, e } = await grouped("Breakfast");
+  const p = await createContent(pool, { title: "Post", eventId: e.id, publishDate: "2026-12-08" }, "t@x");
+  assert.ok(p.ok);
+  await createGroupMedia(pool, g.id, { description: "IG feed", type: "graphic" });
+  const d = await getContent(pool, p.value.id);
+  assert.ok(d.ok);
+  assert.equal(d.value.media.length, 0);
+  assert.deepEqual(d.value.groupMedia.map((x) => x.groupName), ["Breakfast"]);
+});
+
+test("eventContext puts group details, a blank line, then the event's notes", () => {
+  assert.equal(eventContext("Shared details", "Event notes"), "Shared details\n\nEvent notes");
+  assert.equal(eventContext("Shared details", ""), "Shared details");
+  assert.equal(eventContext("", "Event notes"), "Event notes");
+  assert.equal(eventContext("  ", " "), "");
+});
+
+test("resolveForDraft uses group details then event notes", async () => {
+  const { e } = await grouped("Breakfast", "2026-12-10", { details: "Shared details", notes: "Event notes" });
+  const req = { eventId: e.id, contentItemId: null, drafting: {}, sourceRef: null, publishDate: null } as any;
+  assert.equal((await resolveForDraft(pool, req)).effective.context, "Shared details\n\nEvent notes");
+  await pool.query("UPDATE events SET notes = '' WHERE id = $1", [e.id]);
+  assert.equal((await resolveForDraft(pool, req)).effective.context, "Shared details");
+});
+
+test("a post with no file of its own gets the group graphic's file when it is sent", async () => {
+  const { g, e } = await grouped("Breakfast");
+  const p = await createContent(pool, { title: "Post", eventId: e.id, publishDate: "2026-12-08" }, "t@x");
+  assert.ok(p.ok);
+  assert.deepEqual(await gatherGroupSendMedia(pool, p.value.id), []);
+  await createGroupMedia(pool, g.id, { description: "no file yet", type: "graphic" });
+  await createGroupMedia(pool, g.id, { description: "IG feed", type: "graphic", fileLink: "https://media.example/a.jpg", fileType: "image", fileName: "a.jpg" });
+  await createGroupMedia(pool, g.id, { description: "From approvals", type: "graphic", approvalId: 42, approvalTitle: "Flyer" });
+  const picks = await gatherGroupSendMedia(pool, p.value.id);
+  assert.deepEqual(picks, [{ imageUrl: "https://media.example/a.jpg" }, { approvedImageId: "42" }]);
 });

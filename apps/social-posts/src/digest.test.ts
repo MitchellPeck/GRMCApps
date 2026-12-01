@@ -36,6 +36,19 @@ const media = (desc: string, o: { post?: string; event?: string; date: string | 
     [o.post ?? null, o.event ?? null, desc, o.date, o.status ?? "needed", o.kind ?? "collect"]);
 const find = (ds: Digest[], to: string) => ds.find((d) => d.to === to);
 
+test("an overdue group graphic is in the owner's reminder with the group name and a link to the group", async () => {
+  const e = await ev("Men's Breakfast", { owner: A, start: "2026-12-10" });
+  const g = (await pool.query("INSERT INTO event_groups (name) VALUES ('Men''s Breakfast') RETURNING id")).rows[0].id as string;
+  await pool.query("UPDATE events SET group_id = $2 WHERE id = $1", [e, g]);
+  await pool.query("INSERT INTO media_assets (group_id, description, type, gather_date, status) VALUES ($1,'IG feed','graphic','2026-11-28','needed')", [g]);
+  const d = find(await buildDigests(pool, TODAY, null, BASE, DEF), A)!;
+  assert.deepEqual(d.overdue.map((l) => l.text), ['Graphic "IG feed" (Men\'s Breakfast): was due Nov 28, 2026']);
+  assert.equal(d.overdue[0].url, `${BASE}/#group/${g}`);
+  // Once every event in the group is archived there is nobody to remind.
+  await pool.query("UPDATE events SET archived = true WHERE id = $1", [e]);
+  assert.equal(find(await buildDigests(pool, TODAY, null, BASE, DEF), A)?.overdue.length ?? 0, 0);
+});
+
 test("digestSlot", () => {
   assert.equal(digestSlot({ date: "2026-11-30", time: "07:59" }, ""), null);
   assert.equal(digestSlot({ date: "2026-11-30", time: "08:00" }, ""), "2026-11-30");

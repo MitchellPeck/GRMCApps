@@ -294,9 +294,11 @@ function agendaPost(i) {
 }
 // A graphic that belongs to the event itself has no post to open, so it opens its event.
 function openMediaAttrs(m) {
+  if (m.groupId) return 'data-act="goto-group" data-group="'+esc(m.groupId)+'"';
   return m.contentItemId ? 'data-act="open" data-id="'+esc(m.contentItemId)+'"' : 'data-act="goto-event" data-event="'+esc(m.eventId)+'"';
 }
 function mediaFor(m) {
+  if (m.groupId) return graphicLabel(m.graphicType)+' for the group “'+m.groupName+'”';
   return m.contentItemId ? label(m.type)+' for “'+m.itemTitle+'”' : graphicLabel(m.graphicType)+' for the event “'+m.eventName+'”';
 }
 function agendaMedia(m) {
@@ -497,7 +499,8 @@ function mediaCard(m) {
   S.rows.media[m.id] = m;
   var dim = m.status === 'captured' || m.status === 'edited' ? ' done' : '';
   var late = m.gatherDate && m.itemPublishDate && m.gatherDate > m.itemPublishDate;
-  var open = m.contentItemId ? 'data-act="open" data-item="'+esc(m.contentItemId)+'"' : 'data-act="goto-event" data-event="'+esc(m.eventId)+'"';
+  var open = m.groupId ? 'data-act="goto-group" data-group="'+esc(m.groupId)+'"'
+    : m.contentItemId ? 'data-act="open" data-item="'+esc(m.contentItemId)+'"' : 'data-act="goto-event" data-event="'+esc(m.eventId)+'"';
   return '<div class="pl-card'+dim+(late ? ' late' : '')+'" role="button" tabindex="0" draggable="true" data-kind="media" data-id="'+esc(m.id)+'" '+open+' style="--ev:'+esc(m.eventColor || 'var(--rule)')+'"'
     + ' title="'+esc(m.description+' — '+mediaFor(m)+(late ? ' — gathered after the post publishes' : ''))+'">'
     + '<span class="pl-card-title">'+esc(m.description)+'</span>'
@@ -505,7 +508,7 @@ function mediaCard(m) {
     + (m.assigneeEmail ? '<span class="pl-who" title="'+esc(personName(m.assigneeEmail))+'">'+esc(initials(m.assigneeEmail))+'</span>' : '<span class="pl-who none" title="Nobody assigned">?</span>')
     + statusBadge(m.status, 'media')+'</span>'
     + '<span class="pl-card-for">'+(m.contentItemId ? 'For “'+esc(m.itemTitle)+'”'+(m.itemPublishDate ? ', '+esc(shortDate(m.itemPublishDate)) : '')
-        : 'For the event “'+esc(m.eventName)+'”')+'</span></div>';
+        : m.groupId ? 'For the group “'+esc(m.groupName)+'”' : 'For the event “'+esc(m.eventName)+'”')+'</span></div>';
 }
 
 // Drag a card to a day: move it on screen immediately, save, and put it back
@@ -721,7 +724,8 @@ function renderEvent(main, id) {
     d.items.forEach(function(i){ S.rows.content[i.id] = i; });
     var live = d.items.filter(function(i){ return i.status !== 'cancelled'; });
     // The event's own graphics have their own section; the table below is the posts' media.
-    var postMedia = d.media.filter(function(m){ return !m.onEvent; });
+    var postMedia = d.media.filter(function(m){ return !m.onEvent && !m.groupId; });
+    var groupGraphics = d.media.filter(function(m){ return !!m.groupId; });
     var graphics = d.media.filter(function(m){ return m.onEvent; });
     S.eventGraphics = {};
     graphics.forEach(function(m){ S.eventGraphics[m.id] = m; });
@@ -765,7 +769,7 @@ function renderEvent(main, id) {
         : '<p class="empty">No posts yet. <button class="btn-sm" data-act="new-post" data-event="'+esc(e.id)+'">Plan the first one</button></p>')
       + '</section>';
 
-    html += eventGraphicsHtml(e, graphics);
+    html += eventGraphicsHtml(e, graphics) + groupGraphicsHtml(groupGraphics);
 
     html += '<section class="card"><h3 class="ct">Media to gather</h3>'
       + (postMedia.length ? '<table class="pl-table"><thead><tr><th>Gather</th><th>What</th><th>Who</th><th>For post</th><th>Status</th></tr></thead><tbody>'
@@ -811,6 +815,16 @@ function eventGraphicRowHtml(x) {
     + '<p class="pl-mstatus">'+(x.status === 'captured' ? '<span class="pl-status pl-s-captured pl-media-s">Done</span>' : statusBadge(x.status, 'media'))
     + (late ? ' <span class="pl-gaptext">Past its due date.</span>' : '')+'</p>'
     + '</div>';
+}
+// The graphics shared by the event's group are made once for every event in it, so they are edited on the group.
+function groupGraphicsHtml(list) {
+  if (!list.length) return '';
+  return '<section class="card pl-evgraphics"><h3 class="ct">Group graphics</h3>'
+    + '<p class="hint pl-under">Shared with every event in <a href="#group/'+encodeURIComponent(list[0].groupId)+'">'+esc(list[0].groupName)+'</a>.</p>'
+    + list.map(function(x){
+      return '<p><a href="#group/'+encodeURIComponent(x.groupId)+'">'+esc(x.description)+'</a> '
+        + (x.gatherDate ? '<span class="muted">due '+esc(shortDate(x.gatherDate))+'</span> ' : '')+statusBadge(x.status, 'media')+'</p>';
+    }).join('') + '</section>';
 }
 function eventGraphicsHtml(e, graphics) {
   return '<section class="card pl-evgraphics"><h3 class="ct">Graphics</h3>'
@@ -959,7 +973,7 @@ function readDraftingForm(form) {
 // One editor, the same wherever it's opened and whether or not the post has
 // been saved yet. Before the first save, media lives only here (drawer.media)
 // and is created along with the post.
-var drawer = { id: null, item: null, media: [], source: null, recurrence: null, opener: null, capTab: '', sourceRef: null };
+var drawer = { id: null, item: null, media: [], groupMedia: [], source: null, recurrence: null, opener: null, capTab: '', sourceRef: null };
 var tmpSeq = 0;
 
 function openDrawer(html) {
@@ -982,7 +996,7 @@ function closeDrawer() {
 }
 
 function newPost(defaults) {
-  drawer.id = null; drawer.item = null; drawer.media = []; drawer.source = null; drawer.recurrence = null; drawer.capTab = '';
+  drawer.id = null; drawer.item = null; drawer.media = []; drawer.groupMedia = []; drawer.source = null; drawer.recurrence = null; drawer.capTab = '';
   drawer.sourceRef = null;
   // Only the calendar is filtered, so only a post started there takes its filters.
   var f = route().view === 'calendar' ? S.filters : {};
@@ -1000,7 +1014,7 @@ function openPost(id) {
   openDrawer('<div class="pl-drawer-body"><p class="empty">Loading…</p></div>');
   api('GET', '/api/pipeline/content/' + encodeURIComponent(id)).then(function(d){
     if (drawer.id !== id) return;
-    drawer.item = d.item; drawer.media = d.media; drawer.source = d.source; drawer.recurrence = d.recurrence;
+    drawer.item = d.item; drawer.media = d.media; drawer.groupMedia = d.groupMedia || []; drawer.source = d.source; drawer.recurrence = d.recurrence;
     drawer.sourceRef = d.item.sourceRef || null;
     $('pl-drawer').innerHTML = editorHtml(d.item);
     loadSourcePanel();
@@ -1219,7 +1233,19 @@ function mediaFieldHtml() {
     + attachControlsHtml('post') + '</section>';
 }
 function mediaSectionHtml(item) {
-  return '<div class="pl-media-wrap">' + mediaFieldHtml() + collectSectionHtml(item) + '</div>';
+  return '<div class="pl-media-wrap">' + mediaFieldHtml() + collectSectionHtml(item) + groupMediaHtml() + '</div>';
+}
+
+// The group's graphics, after the post's own media. They belong to the group, so they open its page.
+function groupMediaHtml() {
+  var list = drawer.groupMedia || [];
+  if (!list.length) return '';
+  return '<section class="pl-checklist" aria-label="From the group"><div class="pl-drawer-head"><h3>From the group</h3>'
+    + '<span class="pl-prog"><a href="#group/'+encodeURIComponent(list[0].groupId)+'">'+esc(list[0].groupName)+'</a></span></div>'
+    + list.map(function(x){
+      return '<p>'+esc(x.description)+' '+(x.gatherDate ? '<span class="muted">due '+esc(shortDate(x.gatherDate))+'</span> ' : '')+statusBadge(x.status, 'media')
+        + (hasFile(x) ? ' <span class="muted">sends with this post if it has no file of its own</span>' : '')+'</p>';
+    }).join('') + '</section>';
 }
 
 function collectSectionHtml(item) {
@@ -1278,7 +1304,7 @@ function redrawMedia() {
 function reloadDrawer() {
   if (!drawer.id) { redrawMedia(); return Promise.resolve(); }
   return api('GET', '/api/pipeline/content/' + encodeURIComponent(drawer.id)).then(function(d){
-    drawer.item = d.item; drawer.media = d.media;
+    drawer.item = d.item; drawer.media = d.media; drawer.groupMedia = d.groupMedia || [];
     // Keep unsaved edits in the post form; only the media section is redrawn.
     redrawMedia();
   });
@@ -1890,7 +1916,9 @@ function sendToMetricool() {
   // Sending needs a saved post to mark as Scheduled afterwards.
   savePost(form, { quiet: true }).then(function(res){
     var id = res.item.id;
-    var files = mediaFiles().map(function(x){
+    var own = mediaFiles();
+    // A post of a grouped event with no file of its own sends the group's graphics.
+    var files = (own.length ? own : (drawer.groupMedia || []).filter(hasFile)).map(function(x){
       return { label: fileLabel(x) + (x.fileType === 'video' ? ' (video)' : ''),
                approvedImageId: x.approvalId ? String(x.approvalId) : '', imageUrl: x.approvalId ? '' : x.fileLink };
     });
@@ -2643,6 +2671,10 @@ document.addEventListener('click', function(e){
     case 'open':
       e.preventDefault();
       openPost(el.getAttribute('data-item') || el.getAttribute('data-id'));
+      break;
+    case 'goto-group':
+      e.preventDefault();
+      location.hash = '#group/' + encodeURIComponent(el.getAttribute('data-group'));
       break;
     case 'goto-event':
       e.preventDefault();

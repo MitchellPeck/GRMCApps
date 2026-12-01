@@ -10,6 +10,7 @@ import { startEpisodeTranscript } from "./episode-audio";
 import { sermonOpts } from "./sermons";
 import { SERIES_PLAN_PROMPT } from "./drafting-seed";
 import { ContentRow, createContent } from "./repo";
+import { eventContext } from "./groups";
 import { Result, isIsoDate } from "./rules";
 
 const fail = (error: string): { ok: false; error: string } => ({ ok: false, error });
@@ -52,11 +53,11 @@ const PLAN_SCHEMA = {
 export async function proposeSeriesPlan(
   pool: Pool, eventId: string, params: { count: number; cadence: string; startDate: string },
 ): Promise<Result<PlannedPost[]>> {
-  const ev = (await pool.query("SELECT name, notes FROM events WHERE id = $1", [eventId])).rows[0];
+  const ev = (await pool.query("SELECT name, notes, (SELECT g.details FROM event_groups g WHERE g.id = events.group_id) AS group_details FROM events WHERE id = $1", [eventId])).rows[0];
   if (!ev) return fail("Event not found.");
   if (!Number.isInteger(params.count) || params.count < 1 || params.count > 52) return fail("Plan between 1 and 52 posts.");
   const sys = "You are a social media content strategist for Grace Resurrection Methodist Church (GRMC) in Marietta, GA.";
-  const lines = SERIES_PLAN_PROMPT({ name: ev.name, description: "", context: ev.notes || "", count: params.count,
+  const lines = SERIES_PLAN_PROMPT({ name: ev.name, description: "", context: eventContext(ev.group_details, ev.notes), count: params.count,
     cadence: params.cadence || "weekly", startDate: params.startDate || "" });
   let rows: unknown;
   try {

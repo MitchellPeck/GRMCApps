@@ -133,7 +133,7 @@ test("the gap alerts", () => {
     item("no-media-published", "2026-11-20", "published", 0),
   ];
   const media = (id: string, gatherDate: string | null, status: GapMedia["status"], itemPublishDate: string, itemStatus: GapMedia["itemStatus"] = "planned"): GapMedia =>
-    ({ id, contentItemId: "x", gatherDate, status, itemPublishDate, itemStatus, eventLive: true });
+    ({ id, contentItemId: "x", gatherDate, status, itemPublishDate, itemStatus, eventLive: true, onGroup: false, groupLive: false });
   const mediaRows: GapMedia[] = [
     media("unsched-soon", null, "needed", "2026-11-15"),
     media("unsched-far", null, "needed", "2026-12-15"),
@@ -155,7 +155,7 @@ test("the gap alerts", () => {
 
 const T = { readinessDays: 7, unscheduledMediaDays: 21, dueSoonDays: 7, noChecklistDays: 30 };
 const evMedia = (id: string, over: Partial<GapMedia> = {}): GapMedia => ({
-  id, contentItemId: null, gatherDate: "2026-10-30", status: "scheduled", itemPublishDate: null, itemStatus: null, eventLive: true, ...over,
+  id, contentItemId: null, gatherDate: "2026-10-30", status: "scheduled", itemPublishDate: null, itemStatus: null, eventLive: true, onGroup: false, groupLive: false, ...over,
 });
 const gapIds = (gaps: ReturnType<typeof computeGaps>, key: string) => gaps.find((g) => g.key === key)!.ids;
 const ev = (id: string, over: Partial<GapEvent> = {}): GapEvent => ({
@@ -258,4 +258,19 @@ test("attaching a file finishes media; removing it leaves it collected", () => {
   assert.deepEqual(resolveMediaStatus(scheduled, { fileLink: "https://drive/x" }), { ok: true, value: "edited" });
   assert.deepEqual(resolveMediaStatus({ ...scheduled, status: "edited", approvalId: 7 }, { approvalId: null }), { ok: true, value: "captured" });
   assert.deepEqual(resolveMediaStatus(scheduled, { status: "captured" }), { ok: true, value: "captured" }, "collected with no file at all");
+});
+
+test("a group graphic past due shows as overdue while the group has an upcoming event", () => {
+  const g = evMedia("gg", { onGroup: true, groupLive: true, eventLive: false });
+  const gaps = computeGaps([], [g], "2026-11-01", T);
+  assert.deepEqual(gapIds(gaps, "overdue-media"), ["gg"]);
+  const soon = computeGaps([], [{ ...g, gatherDate: "2026-11-04" }], "2026-11-01", T);
+  assert.deepEqual(gapIds(soon, "due-soon-media"), ["gg"]);
+});
+
+test("a group graphic is not a gap once every event in the group is archived", () => {
+  const g = evMedia("gg", { onGroup: true, groupLive: false, eventLive: true });
+  const gaps = computeGaps([], [g], "2026-11-01", T);
+  assert.deepEqual(gapIds(gaps, "overdue-media"), []);
+  assert.deepEqual(gapIds(gaps, "due-soon-media"), []);
 });

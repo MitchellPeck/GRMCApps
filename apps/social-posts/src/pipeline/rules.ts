@@ -347,6 +347,10 @@ export interface GapMedia {
   itemPublishDate: string | null; itemStatus: ContentStatus | null;
   /** Event-level graphics only count while their event is neither archived nor missing from Breeze. */
   eventLive: boolean;
+  /** A group graphic has neither a post nor an event; it follows its group. */
+  onGroup: boolean;
+  /** The group has a non-archived event that has not finished yet. */
+  groupLive: boolean;
 }
 export interface GapEvent {
   id: string; name: string; source: string; startDate: string | null; missing: boolean; archived: boolean;
@@ -372,8 +376,8 @@ export function computeGaps(
   const readyBy = addDays(today, t.readinessDays);
   const mediaBy = addDays(today, t.unscheduledMediaDays);
   const within = (d: string | null, until: string) => !!d && d >= today && d <= until;
-  // A post's media follow the post; an event-level graphic follows its event.
-  const alive = (m: GapMedia) => (m.contentItemId ? m.itemStatus !== "cancelled" : m.eventLive);
+  // A post's media follow the post; an event-level graphic follows its event, a group's its group.
+  const alive = (m: GapMedia) => (m.contentItemId ? m.itemStatus !== "cancelled" : m.onGroup ? m.groupLive : m.eventLive);
 
   const notReady = items.filter((i) => i.status !== "cancelled" && within(i.publishDate, readyBy) && !READY_STATUSES.includes(i.status));
   // Past posts nobody planned media for are history, not a gap.
