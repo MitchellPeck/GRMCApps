@@ -2,7 +2,7 @@
 // shared details. A group owns the names it answers to (normalised by matchKey).
 import { Pool, PoolClient } from "pg";
 import { matchKey } from "./breeze-dedupe";
-import { EventRow, MediaRow, eventOf, mediaOf, MEDIA_SELECT, getMediaRow } from "./repo";
+import { EventRow, MediaRow, eventOf, mediaOf, MEDIA_SELECT, getMediaRow, createEventMedia } from "./repo";
 import { MediaInput, Result, resolveMediaStatus } from "./rules";
 
 type Db = Pool | PoolClient;
@@ -26,10 +26,24 @@ async function loadGroup(db: Db, id: string): Promise<GroupRow | null> {
   return r.rowCount ? groupOf(r.rows[0]) : null;
 }
 
+/** The group that already answers to this name, if any (oldest first). */
+async function nameOwner(db: Db, name: string): Promise<{ id: string; name: string } | null> {
+  const r = await db.query(
+    `SELECT g.id, g.name FROM event_group_names n JOIN event_groups g ON g.id = n.group_id
+      WHERE n.name_key = $1 ORDER BY g.created_at, g.id LIMIT 1`, [matchKey(name)]);
+  return r.rowCount ? r.rows[0] : null;
+}
+const nameTaken = (owner: { name: string }) => `That name already belongs to the group “${owner.name}”.`;
+
+/** Throws (with a plain message) rather than make a group that answers to no name. */
 export async function createGroup(db: Db, name: string): Promise<GroupRow> {
+  if (!matchKey(name)) throw new Error("Give the group a name.");
+  const owner = await nameOwner(db, name);
+  if (owner) throw new Error(nameTaken(owner));
   const r = await db.query("INSERT INTO event_groups (name) VALUES ($1) RETURNING id", [name]);
   const id: string = r.rows[0].id;
-  await db.query("INSERT INTO event_group_names (group_id, name_key) VALUES ($1, $2) ON CONFLICT DO NOTHING", [id, matchKey(name)]);
+  // No ON CONFLICT: a name claimed meanwhile fails here instead of leaving a nameless group.
+  await db.query("INSERT INTO event_group_names (group_id, name_key) VALUES ($1, $2)", [id, matchKey(name)]);
   return (await loadGroup(db, id))!;
 }
 
@@ -86,10 +100,7 @@ export async function addGroupName(db: Db, id: string, name: string): Promise<Re
 }
 
 export async function groupForName(db: Db, name: string): Promise<string | null> {
-  const r = await db.query(
-    `SELECT g.id FROM event_group_names n JOIN event_groups g ON g.id = n.group_id
-      WHERE n.name_key = $1 ORDER BY g.created_at, g.id LIMIT 1`, [matchKey(name)]);
-  return r.rowCount ? r.rows[0].id : null;
+  return (await nameOwner(db, name))?.id ?? null;
 }
 
 /** A graphic shared by every event in the group. Always a thing to collect. */
@@ -107,4 +118,196 @@ export async function createGroupMedia(db: Db, groupId: string, input: MediaInpu
      input.graphicType ?? null],
   );
   return { ok: true, value: { media: (await getMediaRow(db, r.rows[0].id))! } };
+}
+
+// ── Joining, leaving, and the "update the date" switch ─────────────────────
+
+export const DATE_TWEAK_DESCRIPTION = "Update the date on the graphic";
+
+/**
+ * A graphic nobody has worked on: made by a rule and left as the rule made it.
+ * Only these are ever removed. Check it after the rows are locked FOR UPDATE.
+ */
+export const UNTOUCHED = (a: string) => `(
+  ${a}.rule_days_before IS NOT NULL AND ${a}.kind <> 'attachment' AND ${a}.status IN ('needed','scheduled')
+  AND NOT ${a}.due_edited AND ${a}.file_link = '' AND ${a}.notes = '' AND ${a}.assignee_email = ''
+  AND ${a}.gather_location = '' AND ${a}.approval_id IS NULL)`;
+
+/** Rows of the event's graphics (its own and its posts'), plus the group's. */
+const EVENT_MEDIA = `(ma.event_id = $1 OR ma.content_item_id IN (SELECT id FROM content_items WHERE event_id = $1))`;
+
+/**
+ * Puts the event in the group, inside the caller's transaction. Its rule-made
+ * graphics go to the group (one per type), become its "update the date" task,
+ * or are removed if untouched; a graphic someone worked on is never removed.
+ */
+export async function joinGroup(c: PoolClient, groupId: string, eventId: string, source: "name" | "hand", today: string): Promise<void> {
+  // Lock first (events, then the group, then media by id) so an edit saved
+  // meanwhile is waited for and then seen by the checks below.
+  const ev = (await c.query("SELECT id, start_date FROM events WHERE id = $1 FOR UPDATE", [eventId])).rows[0];
+  if (!ev) throw new Error("Event not found.");
+  const grp = (await c.query("SELECT id, date_tweak FROM event_groups WHERE id = $1 FOR UPDATE", [groupId])).rows[0];
+  if (!grp) throw new Error("Group not found.");
+  await c.query(
+    `SELECT 1 FROM media_assets ma WHERE ${EVENT_MEDIA} OR ma.group_id = $2 ORDER BY ma.id FOR UPDATE`, [eventId, groupId]);
+
+  await c.query("UPDATE events SET group_id = $2, group_source = $3, group_excluded = false WHERE id = $1",
+    [eventId, groupId, source]);
+
+  const upcoming = !!ev.start_date && ev.start_date >= today;
+  // Date tasks already on the event are left as they are.
+  const rows = (await c.query(
+    `SELECT ma.id, ma.graphic_type, ma.rule_days_before, ${UNTOUCHED("ma")} AS untouched
+       FROM media_assets ma
+      WHERE ${EVENT_MEDIA} AND ma.rule_days_before IS NOT NULL AND ma.kind <> 'attachment'
+        AND ma.graphic_type IS NOT NULL AND NOT ma.date_tweak
+      ORDER BY ma.gather_date NULLS LAST, ma.id`, [eventId])).rows;
+
+  for (const m of rows) {
+    const shared = (await c.query(
+      `SELECT ma.id, ma.rule_days_before, ${UNTOUCHED("ma")} AS untouched FROM media_assets ma
+        WHERE ma.group_id = $1 AND ma.graphic_type = $2 ORDER BY ma.created_at, ma.id LIMIT 1`,
+      [groupId, m.graphic_type])).rows[0];
+    if (!shared) {
+      await c.query(
+        "UPDATE media_assets SET group_id = $2, event_id = NULL, content_item_id = NULL, date_tweak = false WHERE id = $1",
+        [m.id, groupId]);
+      continue;
+    }
+    if (!m.untouched) continue; // worked on: stays where it is, as it is
+    // The earliest due date wins: a date whose rule asks earlier pulls an untouched group graphic earlier.
+    if (shared.untouched && m.rule_days_before > shared.rule_days_before) {
+      await c.query("UPDATE media_assets SET rule_days_before = $2 WHERE id = $1", [shared.id, m.rule_days_before]);
+    }
+    const hasTweak = (await c.query(
+      "SELECT 1 FROM media_assets WHERE event_id = $1 AND date_tweak AND graphic_type = $2 LIMIT 1",
+      [eventId, m.graphic_type])).rowCount;
+    if (grp.date_tweak && upcoming && !hasTweak) {
+      await c.query(
+        `UPDATE media_assets SET event_id = $2, content_item_id = NULL, date_tweak = true, description = $3 WHERE id = $1`,
+        [m.id, eventId, DATE_TWEAK_DESCRIPTION]);
+    } else {
+      await c.query(`DELETE FROM media_assets ma WHERE ma.id = $1 AND ${UNTOUCHED("ma")}`, [m.id]);
+    }
+  }
+  await refreshGroupDueDates(c, groupId, today);
+}
+
+/** By hand: put the event in a group (an existing one, or a new one with this name). */
+export async function addToGroup(
+  db: Pool, eventId: string, target: { groupId: string } | { newName: string }, today: string,
+): Promise<Result<GroupRow>> {
+  const c = await db.connect();
+  try {
+    await c.query("BEGIN");
+    const ev = (await c.query("SELECT id, name FROM events WHERE id = $1 FOR UPDATE", [eventId])).rows[0];
+    if (!ev) { await c.query("ROLLBACK"); return fail("Event not found."); }
+    const refuse = async (error: string) => { await c.query("ROLLBACK"); return fail(error); };
+
+    let groupId: string;
+    if ("newName" in target) {
+      const name = target.newName.trim();
+      if (!matchKey(name)) return await refuse("Give the group a name.");
+      const owner = await nameOwner(c, name);
+      if (owner) return await refuse(nameTaken(owner));
+      groupId = (await createGroup(c, name)).id;
+    } else {
+      const g = await loadGroup(c, target.groupId);
+      if (!g) return await refuse("Group not found.");
+      groupId = g.id;
+    }
+    // The event's own name becomes an extra name, so later events by that name join too.
+    const owner = await nameOwner(c, ev.name);
+    if (owner && owner.id !== groupId) return await refuse(nameTaken(owner));
+    if (!owner && matchKey(ev.name)) {
+      await c.query("INSERT INTO event_group_names (group_id, name_key) VALUES ($1, $2)", [groupId, matchKey(ev.name)]);
+    }
+    await joinGroup(c, groupId, eventId, "hand", today);
+    await c.query("COMMIT");
+    return { ok: true, value: (await loadGroup(db, groupId))! };
+  } catch (e) {
+    await c.query("ROLLBACK");
+    throw e;
+  } finally {
+    c.release();
+  }
+}
+
+/** Out for good: the sync never puts it back. Nothing is moved or recreated. */
+export async function takeOutOfGroup(db: Db, eventId: string): Promise<Result<true>> {
+  const r = await db.query(
+    "UPDATE events SET group_id = NULL, group_source = NULL, group_excluded = true WHERE id = $1", [eventId]);
+  return r.rowCount ? { ok: true, value: true } : fail("Event not found.");
+}
+
+/**
+ * On: each upcoming date gets an "update the date" task per group graphic type
+ * it lacks. Off: untouched date tasks are removed; ones someone worked on stay.
+ */
+export async function setDateTweak(db: Pool, groupId: string, on: boolean, today: string): Promise<Result<true>> {
+  const c = await db.connect();
+  try {
+    await c.query("BEGIN");
+    await c.query("SELECT 1 FROM events WHERE group_id = $1 ORDER BY id FOR UPDATE", [groupId]);
+    const g = await c.query("UPDATE event_groups SET date_tweak = $2 WHERE id = $1", [groupId, on]);
+    if (!g.rowCount) { await c.query("ROLLBACK"); return fail("Group not found."); }
+    await c.query(
+      `SELECT 1 FROM media_assets WHERE group_id = $1 OR (date_tweak AND event_id IN (SELECT id FROM events WHERE group_id = $1))
+        ORDER BY id FOR UPDATE`, [groupId]);
+    if (on) {
+      // One per type: the group's oldest graphic of each type.
+      const types = (await c.query(
+        `SELECT DISTINCT ON (graphic_type) graphic_type, rule_days_before FROM media_assets
+          WHERE group_id = $1 AND graphic_type IS NOT NULL ORDER BY graphic_type, created_at, id`, [groupId])).rows;
+      const events = (await c.query(
+        `SELECT id, start_date FROM events WHERE group_id = $1 AND NOT archived AND start_date >= $2 ORDER BY start_date, id`,
+        [groupId, today])).rows;
+      for (const e of events) {
+        for (const t of types) {
+          const has = await c.query(
+            "SELECT 1 FROM media_assets WHERE event_id = $1 AND date_tweak AND graphic_type = $2 LIMIT 1", [e.id, t.graphic_type]);
+          if (has.rowCount) continue;
+          // A hand-made group graphic has no days-before; its date task is due on the day.
+          const days: number = t.rule_days_before ?? 0;
+          const due: string = (await c.query("SELECT ($1::date - $2::int)::text AS d", [e.start_date, days])).rows[0].d;
+          const r = await createEventMedia(c, e.id, {
+            description: DATE_TWEAK_DESCRIPTION, type: "graphic", graphicType: t.graphic_type, gatherDate: due,
+          });
+          if (!r.ok) throw new Error(r.error);
+          await c.query("UPDATE media_assets SET rule_days_before = $2, date_tweak = true WHERE id = $1", [r.value.media.id, days]);
+        }
+      }
+    } else {
+      await c.query(
+        `DELETE FROM media_assets ma WHERE ma.date_tweak AND ma.event_id IN (SELECT id FROM events WHERE group_id = $1)
+            AND ${UNTOUCHED("ma")}`, [groupId]);
+    }
+    await c.query("COMMIT");
+    return { ok: true, value: true };
+  } catch (e) {
+    await c.query("ROLLBACK");
+    throw e;
+  } finally {
+    c.release();
+  }
+}
+
+/**
+ * Open group graphics made by a rule are due their days-before ahead of the
+ * group's next upcoming date; with no upcoming date they keep their date.
+ * Direct SQL: these are not hand edits. Returns how many moved.
+ */
+export async function refreshGroupDueDates(c: Db, groupId: string | null, today: string): Promise<number> {
+  const r = await c.query(
+    `UPDATE media_assets ma
+        SET gather_date = nx.next_date - ma.rule_days_before,
+            status = CASE WHEN ma.status = 'needed' THEN 'scheduled' ELSE ma.status END
+       FROM (SELECT group_id, min(start_date) AS next_date FROM events
+              WHERE group_id IS NOT NULL AND NOT archived AND start_date >= $2::date
+                AND ($1::text IS NULL OR group_id = $1) GROUP BY group_id) nx
+      WHERE ma.group_id = nx.group_id AND ma.status IN ('needed','scheduled') AND NOT ma.due_edited
+        AND ma.rule_days_before IS NOT NULL
+        AND ma.gather_date IS DISTINCT FROM (nx.next_date - ma.rule_days_before)`,
+    [groupId, today]);
+  return r.rowCount ?? 0;
 }

@@ -3,7 +3,12 @@ import { test, before, beforeEach, after } from "node:test";
 import { Pool } from "pg";
 import { SCHEMA_SQL } from "./schema";
 import { createEvent } from "./pipeline/repo";
-import { addGroupName, createGroup, createGroupMedia, getGroup, groupForName, listGroups } from "./pipeline/groups";
+import { applyChecklist } from "./pipeline/checklist-repo";
+import { ChecklistItem } from "./pipeline/checklist";
+import {
+  addGroupName, addToGroup, createGroup, createGroupMedia, getGroup, groupForName, joinGroup, listGroups,
+  refreshGroupDueDates, setDateTweak, takeOutOfGroup,
+} from "./pipeline/groups";
 
 const pool = new Pool({ connectionString: process.env.TEST_DATABASE_URL });
 
@@ -70,4 +75,237 @@ test("listGroups hides groups with no live events", async () => {
   assert.equal(list[0].eventCount, 2);
   assert.equal(list[0].nextDate, "2026-12-05");
   assert.ok(!list.some((g) => g.id === empty.id));
+});
+
+// ── Joining, leaving, and the date switch ──────────────────────────────────
+
+const ITEMS: ChecklistItem[] = [
+  { kind: "post", title: "{event}", platforms: ["instagram"], daysBefore: 10 },
+  { kind: "graphic", graphicType: "ig-feed", daysBefore: 10, forPost: 0 },
+];
+
+async function ruleEvent(name: string, date: string) {
+  const ev = await createEvent(pool, { name, startDate: date });
+  await applyChecklist(pool, ev.id, ITEMS, { name, date, ownerEmail: "" }, "t@x");
+  return ev;
+}
+
+async function join(groupId: string, eventId: string, today = "2026-12-01") {
+  const c = await pool.connect();
+  try {
+    await c.query("BEGIN");
+    await joinGroup(c, groupId, eventId, "name", today);
+    await c.query("COMMIT");
+  } catch (e) { await c.query("ROLLBACK"); throw e; } finally { c.release(); }
+}
+
+/** Graphics on the event itself or on its posts. */
+async function eventGraphics(eventId: string) {
+  return (await pool.query(
+    `SELECT * FROM media_assets WHERE event_id = $1 OR content_item_id IN (SELECT id FROM content_items WHERE event_id = $1)
+      ORDER BY id`, [eventId])).rows;
+}
+const groupGraphics = async (groupId: string) =>
+  (await pool.query("SELECT * FROM media_assets WHERE group_id = $1 ORDER BY created_at", [groupId])).rows;
+const count = async (t: string) => Number((await pool.query(`SELECT count(*) FROM ${t}`)).rows[0].count);
+const postCount = async (eventId: string) =>
+  Number((await pool.query("SELECT count(*) FROM content_items WHERE event_id = $1", [eventId])).rows[0].count);
+
+test("joining moves the first graphic to the group and removes the rest", async () => {
+  const g = await createGroup(pool, "Men's Breakfast");
+  const a = await ruleEvent("Men's Breakfast", "2026-12-10");
+  const b = await ruleEvent("Men's Breakfast", "2027-01-14");
+  await join(g.id, a.id);
+  await join(g.id, b.id);
+  const gm = await groupGraphics(g.id);
+  assert.equal(gm.length, 1);
+  assert.equal(gm[0].graphic_type, "ig-feed");
+  assert.equal((await eventGraphics(a.id)).length, 0);
+  assert.equal((await eventGraphics(b.id)).length, 0);
+  assert.equal(await postCount(a.id), 1);
+  assert.equal(await postCount(b.id), 1);
+  assert.equal(await count("media_assets"), 1);
+  const ev = (await pool.query("SELECT group_id, group_source FROM events WHERE id = $1", [b.id])).rows[0];
+  assert.equal(ev.group_id, g.id);
+  assert.equal(ev.group_source, "name");
+});
+
+test("a touched graphic moves to a group that lacks its type", async () => {
+  const g = await createGroup(pool, "Men's Breakfast");
+  const a = await ruleEvent("Men's Breakfast", "2026-12-10");
+  const [m] = await eventGraphics(a.id);
+  await pool.query("UPDATE media_assets SET file_link = 'https://x/file.png', status = 'edited' WHERE id = $1", [m.id]);
+  await join(g.id, a.id);
+  const row = (await pool.query("SELECT * FROM media_assets WHERE id = $1", [m.id])).rows[0];
+  assert.equal(row.group_id, g.id);
+  assert.equal(row.event_id, null);
+  assert.equal(row.content_item_id, null);
+  assert.equal(row.file_link, "https://x/file.png");
+  assert.equal(row.status, "edited");
+});
+
+test("a touched graphic stays when the group already has one", async () => {
+  const g = await createGroup(pool, "Men's Breakfast");
+  const a = await ruleEvent("Men's Breakfast", "2026-12-10");
+  const b = await ruleEvent("Men's Breakfast", "2027-01-14");
+  const [mb] = await eventGraphics(b.id);
+  await pool.query("UPDATE media_assets SET notes = 'use the blue one' WHERE id = $1", [mb.id]);
+  await join(g.id, a.id);
+  await join(g.id, b.id);
+  const still = await eventGraphics(b.id);
+  assert.equal(still.length, 1);
+  assert.equal(still[0].id, mb.id);
+  assert.equal(still[0].notes, "use the blue one");
+  assert.equal((await groupGraphics(g.id)).length, 1);
+});
+
+test("the group graphic is due before the next upcoming date", async () => {
+  const g = await createGroup(pool, "Men's Breakfast");
+  const a = await ruleEvent("Men's Breakfast", "2026-11-20");
+  const b = await ruleEvent("Men's Breakfast", "2026-12-20");
+  await join(g.id, a.id);
+  await join(g.id, b.id);
+  let [gm] = await groupGraphics(g.id);
+  assert.equal(gm.gather_date, "2026-12-10");
+  const c = await createEvent(pool, { name: "Men's Breakfast", startDate: "2027-01-20" });
+  await join(g.id, c.id, "2026-12-21");
+  await refreshGroupDueDates(pool, g.id, "2026-12-21");
+  [gm] = await groupGraphics(g.id);
+  assert.equal(gm.gather_date, "2027-01-10");
+  // A done graphic is made once; its date no longer moves.
+  await pool.query("UPDATE media_assets SET status = 'edited', gather_date = '2027-01-10' WHERE id = $1", [gm.id]);
+  await refreshGroupDueDates(pool, null, "2027-01-21");
+  [gm] = await groupGraphics(g.id);
+  assert.equal(gm.gather_date, "2027-01-10");
+  assert.equal(gm.status, "edited");
+});
+
+test("a later date whose rule asks earlier raises an untouched group graphic", async () => {
+  const g = await createGroup(pool, "Men's Breakfast");
+  const a = await ruleEvent("Men's Breakfast", "2026-12-20");
+  await join(g.id, a.id);
+  const b = await createEvent(pool, { name: "Men's Breakfast", startDate: "2027-01-14" });
+  await applyChecklist(pool, b.id, [{ kind: "graphic", graphicType: "ig-feed", daysBefore: 15 }],
+    { name: b.name, date: "2027-01-14", ownerEmail: "" }, "t@x");
+  await join(g.id, b.id);
+  const [gm] = await groupGraphics(g.id);
+  assert.equal(gm.rule_days_before, 15);
+  assert.equal(gm.gather_date, "2026-12-05");
+});
+
+test("date switch adds and removes date tasks", async () => {
+  const g = await createGroup(pool, "Men's Breakfast");
+  const past = await ruleEvent("Men's Breakfast", "2026-11-20");
+  const a = await ruleEvent("Men's Breakfast", "2026-12-20");
+  const b = await ruleEvent("Men's Breakfast", "2027-01-14");
+  for (const e of [past, a, b]) await join(g.id, e.id);
+  const on = await setDateTweak(pool, g.id, true, "2026-12-01");
+  assert.ok(on.ok);
+  assert.equal((await eventGraphics(past.id)).length, 0);
+  for (const [e, due] of [[a, "2026-12-10"], [b, "2027-01-04"]] as const) {
+    const ms = await eventGraphics(e.id);
+    assert.equal(ms.length, 1);
+    assert.equal(ms[0].date_tweak, true);
+    assert.equal(ms[0].event_id, e.id);
+    assert.equal(ms[0].description, "Update the date on the graphic");
+    assert.equal(ms[0].graphic_type, "ig-feed");
+    assert.equal(ms[0].rule_days_before, 10);
+    assert.equal(ms[0].gather_date, due);
+    assert.equal(ms[0].status, "scheduled");
+  }
+  // Turning it on again adds nothing more.
+  assert.ok((await setDateTweak(pool, g.id, true, "2026-12-01")).ok);
+  assert.equal((await eventGraphics(a.id)).length, 1);
+  const [noted] = await eventGraphics(b.id);
+  await pool.query("UPDATE media_assets SET notes = 'done the date' WHERE id = $1", [noted.id]);
+  const off = await setDateTweak(pool, g.id, false, "2026-12-01");
+  assert.ok(off.ok);
+  assert.equal((await eventGraphics(a.id)).length, 0);
+  const left = await eventGraphics(b.id);
+  assert.deepEqual(left.map((m) => m.id), [noted.id]);
+  assert.equal((await groupGraphics(g.id)).length, 1);
+  assert.equal((await getGroup(pool, g.id)).ok && (await getGroup(pool, g.id) as any).value.group.dateTweak, false);
+});
+
+test("joining with the switch on keeps a date task instead of deleting", async () => {
+  const g = await createGroup(pool, "Men's Breakfast");
+  const a = await ruleEvent("Men's Breakfast", "2026-12-20");
+  const b = await ruleEvent("Men's Breakfast", "2027-01-14");
+  await join(g.id, a.id);
+  await join(g.id, b.id);
+  assert.ok((await setDateTweak(pool, g.id, true, "2026-12-01")).ok);
+  const c = await ruleEvent("Men's Breakfast", "2027-02-11");
+  const [orig] = await eventGraphics(c.id);
+  await join(g.id, c.id);
+  const ms = await eventGraphics(c.id);
+  assert.equal(ms.length, 1);
+  assert.equal(ms[0].id, orig.id);
+  assert.equal(ms[0].date_tweak, true);
+  assert.equal(ms[0].event_id, c.id);
+  assert.equal(ms[0].content_item_id, null);
+  assert.equal(ms[0].description, "Update the date on the graphic");
+  assert.equal((await groupGraphics(g.id)).length, 1);
+});
+
+test("takeOutOfGroup marks the event excluded", async () => {
+  const g = await createGroup(pool, "Men's Breakfast");
+  const a = await ruleEvent("Men's Breakfast", "2026-12-20");
+  const b = await ruleEvent("Men's Breakfast", "2027-01-14");
+  await join(g.id, a.id);
+  await join(g.id, b.id);
+  const before = await groupGraphics(g.id);
+  const r = await takeOutOfGroup(pool, a.id);
+  assert.ok(r.ok);
+  const ev = (await pool.query("SELECT group_id, group_excluded FROM events WHERE id = $1", [a.id])).rows[0];
+  assert.equal(ev.group_id, null);
+  assert.equal(ev.group_excluded, true);
+  assert.deepEqual(await groupGraphics(g.id), before);
+  assert.equal((await eventGraphics(a.id)).length, 0);
+  assert.equal((await takeOutOfGroup(pool, "nope")).ok, false);
+});
+
+test("addToGroup with a different name adds an extra name; a clash is refused", async () => {
+  const g = await createGroup(pool, "Men's Breakfast");
+  const e = await ruleEvent("Mens Breakfast March", "2027-03-11");
+  const r = await addToGroup(pool, e.id, { groupId: g.id }, "2026-12-01");
+  assert.ok(r.ok, r.ok ? "" : r.error);
+  assert.ok(r.value.names.includes("mens breakfast march"));
+  const ev = (await pool.query("SELECT group_id, group_source FROM events WHERE id = $1", [e.id])).rows[0];
+  assert.equal(ev.group_id, g.id);
+  assert.equal(ev.group_source, "hand");
+  assert.equal((await groupGraphics(g.id)).length, 1);
+
+  const other = await createGroup(pool, "Youth Night");
+  const y = await ruleEvent("Youth Night", "2027-01-08");
+  const clash = await addToGroup(pool, y.id, { groupId: g.id }, "2026-12-01");
+  assert.equal(clash.ok, false);
+  assert.ok(!clash.ok && clash.error.includes("Youth Night"));
+  const yev = (await pool.query("SELECT group_id FROM events WHERE id = $1", [y.id])).rows[0];
+  assert.equal(yev.group_id, null);
+  assert.equal((await eventGraphics(y.id)).length, 1);
+  assert.ok(!(await getGroup(pool, g.id) as any).value.group.names.includes("youth night"));
+  assert.ok(other.id);
+});
+
+test("addToGroup with a new name starts a group; a taken name is refused", async () => {
+  const e = await ruleEvent("Prayer Walk", "2026-12-12");
+  const r = await addToGroup(pool, e.id, { newName: "Prayer Walks" }, "2026-12-01");
+  assert.ok(r.ok, r.ok ? "" : r.error);
+  assert.equal(r.value.name, "Prayer Walks");
+  assert.deepEqual(r.value.names, ["prayer walk", "prayer walks"]);
+  assert.equal((await groupGraphics(r.value.id)).length, 1);
+
+  const f = await ruleEvent("Something Else", "2026-12-13");
+  const groups = await count("event_groups");
+  const taken = await addToGroup(pool, f.id, { newName: "prayer  WALKS" }, "2026-12-01");
+  assert.equal(taken.ok, false);
+  assert.ok(!taken.ok && taken.error.includes("Prayer Walks"));
+  assert.equal(await count("event_groups"), groups);
+  assert.equal((await pool.query("SELECT group_id FROM events WHERE id = $1", [f.id])).rows[0].group_id, null);
+});
+
+test("createGroup refuses a name another group already has", async () => {
+  await createGroup(pool, "Alpha Night");
+  await assert.rejects(createGroup(pool, " alpha night "), /Alpha Night/);
+  assert.equal(await count("event_groups"), 1);
 });
