@@ -359,12 +359,38 @@ ALTER TABLE media_assets ADD COLUMN IF NOT EXISTS graphic_type text;
 -- The offset a checklist rule made the item with, and whether its date was since moved by hand.
 ALTER TABLE media_assets ADD COLUMN IF NOT EXISTS rule_days_before integer;
 ALTER TABLE media_assets ADD COLUMN IF NOT EXISTS due_edited boolean NOT NULL DEFAULT false;
-DO $$ BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'media_assets_owner_chk') THEN
-    ALTER TABLE media_assets ADD CONSTRAINT media_assets_owner_chk CHECK ((content_item_id IS NULL) <> (event_id IS NULL));
-  END IF;
-END $$;
 CREATE INDEX IF NOT EXISTS media_assets_event_idx ON media_assets (event_id);
 ALTER TABLE content_items ADD COLUMN IF NOT EXISTS rule_days_before integer;
 ALTER TABLE content_items ADD COLUMN IF NOT EXISTS due_edited boolean NOT NULL DEFAULT false;
+-- Event groups: events that recur irregularly share one graphic per type and shared details.
+CREATE TABLE IF NOT EXISTS event_groups (
+  id         text PRIMARY KEY DEFAULT gen_random_uuid()::text,
+  name       text NOT NULL,
+  details    text NOT NULL DEFAULT '',
+  date_tweak boolean NOT NULL DEFAULT false,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS event_group_names (
+  group_id text NOT NULL REFERENCES event_groups(id) ON DELETE CASCADE,
+  name_key text PRIMARY KEY
+);
+ALTER TABLE events ADD COLUMN IF NOT EXISTS group_id text REFERENCES event_groups(id) ON DELETE SET NULL;
+ALTER TABLE events ADD COLUMN IF NOT EXISTS group_source text;
+ALTER TABLE events ADD COLUMN IF NOT EXISTS group_excluded boolean NOT NULL DEFAULT false;
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'events_group_source_chk') THEN
+    ALTER TABLE events ADD CONSTRAINT events_group_source_chk CHECK (group_source IN ('name','hand'));
+  END IF;
+END $$;
+CREATE INDEX IF NOT EXISTS events_group_idx ON events (group_id);
+ALTER TABLE media_assets ADD COLUMN IF NOT EXISTS group_id text REFERENCES event_groups(id) ON DELETE CASCADE;
+ALTER TABLE media_assets ADD COLUMN IF NOT EXISTS date_tweak boolean NOT NULL DEFAULT false;
+ALTER TABLE media_assets DROP CONSTRAINT IF EXISTS media_assets_owner_chk;
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'media_assets_owner3_chk') THEN
+    ALTER TABLE media_assets ADD CONSTRAINT media_assets_owner3_chk
+      CHECK ((content_item_id IS NOT NULL)::int + (event_id IS NOT NULL)::int + (group_id IS NOT NULL)::int = 1);
+  END IF;
+END $$;
+CREATE INDEX IF NOT EXISTS media_assets_group_idx ON media_assets (group_id);
 `;

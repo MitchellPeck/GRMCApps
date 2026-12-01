@@ -41,6 +41,8 @@ export interface EventRow {
   breezeCalendarIds: string[];
   /** The user chose Keep, so the sync no longer flags it as removed. */
   breezeKept: boolean;
+  /** The event group this event shares a graphic and details with. */
+  groupId: string | null; groupName: string; groupDetails: string;
   /** A repeating Breeze event's current date (the series row's own dates are its span). */
   anchorDate: string | null;
   itemCount?: number;
@@ -80,11 +82,13 @@ export interface MediaRow {
   graphicType: string | null;
   /** The offset a checklist rule made it with, and whether its date was moved by hand since. */
   ruleDaysBefore: number | null; dueEdited: boolean;
-  /** Belongs to the event directly (no post). */
+  /** Belongs to the event directly (no post, no group). */
   onEvent: boolean;
+  /** Set when the graphic belongs to an event group, shared by all its events. */
+  groupId: string | null; groupName: string; dateTweak: boolean;
 }
 
-function eventOf(r: any): EventRow {
+export function eventOf(r: any): EventRow {
   const e: EventRow = {
     id: r.id, name: r.name, kind: r.kind, color: r.color,
     startDate: r.start_date, endDate: r.end_date, seriesId: r.series_id,
@@ -93,7 +97,7 @@ function eventOf(r: any): EventRow {
     drafting: r.drafting || {},
     source: r.source === "breeze" ? "breeze" : "manual",
     breezeMissingSince: r.breeze_missing_since ? new Date(r.breeze_missing_since).toISOString() : null,
-    breezeCalendarId: r.breeze_calendar_id ?? null, breezeCalendarIds: r.breeze_calendar_ids ?? [], breezeKept: !!r.breeze_kept, anchorDate: r.anchor_date ?? null,
+    breezeCalendarId: r.breeze_calendar_id ?? null, breezeCalendarIds: r.breeze_calendar_ids ?? [], breezeKept: !!r.breeze_kept, groupId: r.group_id ?? null, groupName: r.group_name ?? "", groupDetails: r.group_details ?? "", anchorDate: r.anchor_date ?? null,
   };
   if (r.item_count != null) e.itemCount = Number(r.item_count);
   if (r.in_grace_notes != null) e.inGraceNotes = !!r.in_grace_notes;
@@ -131,7 +135,7 @@ async function withLinks(db: Db, rows: ContentRow[]): Promise<ContentRow[]> {
   return rows;
 }
 
-function mediaOf(r: any): MediaRow {
+export function mediaOf(r: any): MediaRow {
   return {
     id: r.id, contentItemId: r.content_item_id, description: r.description, type: r.type,
     gatherDate: r.gather_date, gatherLocation: r.gather_location, assigneeEmail: r.assignee_email,
@@ -142,7 +146,8 @@ function mediaOf(r: any): MediaRow {
     eventId: r.owner_event_id ?? null, eventName: r.event_name || "", eventColor: r.event_color || "",
     graphicType: r.graphic_type ?? null,
     ruleDaysBefore: r.rule_days_before == null ? null : Number(r.rule_days_before), dueEdited: !!r.due_edited,
-    onEvent: r.content_item_id == null,
+    onEvent: r.event_id != null,
+    groupId: r.group_id ?? null, groupName: r.group_name || "", dateTweak: !!r.date_tweak,
   };
 }
 
@@ -163,11 +168,13 @@ const CONTENT_SELECT = `
 
 // A media row belongs to a post or (graphics) straight to an event, so both
 // joins are LEFT; its event is its own or its post's.
-const MEDIA_SELECT = `
+export const MEDIA_SELECT = `
   SELECT ma.*, ci.title AS item_title, ci.publish_date AS item_publish_date, ci.status AS item_status,
-         COALESCE(ma.event_id, ci.event_id) AS owner_event_id, e.name AS event_name, e.color AS event_color
+         COALESCE(ma.event_id, ci.event_id) AS owner_event_id, e.name AS event_name, e.color AS event_color,
+         g.name AS group_name
     FROM media_assets ma
     LEFT JOIN content_items ci ON ci.id = ma.content_item_id
+    LEFT JOIN event_groups g ON g.id = ma.group_id
     LEFT JOIN events e ON e.id = COALESCE(ma.event_id, ci.event_id)`;
 
 // Builds "SET a = $1, b = $2" from a camelCase patch, skipping unknown keys.
@@ -198,7 +205,7 @@ export async function nextEventColor(db: Db): Promise<string> {
 export async function listEvents(db: Db, opts: { archived?: boolean } = {}): Promise<EventRow[]> {
   const where = opts.archived === undefined ? "" : "WHERE e.archived = $1";
   const r = await db.query(
-    `SELECT e.*, (SELECT COALESCE(array_agg(DISTINCT l.calendar_id ORDER BY l.calendar_id), '{}') FROM breeze_links l WHERE l.event_id = e.id) AS breeze_calendar_ids,
+    `SELECT e.*, (SELECT COALESCE(array_agg(DISTINCT l.calendar_id ORDER BY l.calendar_id), '{}') FROM breeze_links l WHERE l.event_id = e.id) AS breeze_calendar_ids, (SELECT g.name FROM event_groups g WHERE g.id = e.group_id) AS group_name, (SELECT g.details FROM event_groups g WHERE g.id = e.group_id) AS group_details,
             (SELECT count(*) FROM content_items ci WHERE ci.event_id = e.id AND ci.status <> 'cancelled') AS item_count,
             EXISTS (SELECT 1 FROM gn_pieces p JOIN gn_issues i ON i.id = p.issue_id
                      WHERE p.event_id = e.id AND p.status <> 'dropped' AND i.status = 'collecting') AS in_grace_notes
@@ -235,7 +242,7 @@ export async function updateEvent(db: Db, id: string, input: EventInput): Promis
     }
     return { ok: true, value: e };
   }
-  const r = await db.query(`SELECT e.*, (SELECT COALESCE(array_agg(DISTINCT l.calendar_id ORDER BY l.calendar_id), '{}') FROM breeze_links l WHERE l.event_id = e.id) AS breeze_calendar_ids FROM events e WHERE e.id = $1`, [id]);
+  const r = await db.query(`SELECT e.*, (SELECT COALESCE(array_agg(DISTINCT l.calendar_id ORDER BY l.calendar_id), '{}') FROM breeze_links l WHERE l.event_id = e.id) AS breeze_calendar_ids, (SELECT g.name FROM event_groups g WHERE g.id = e.group_id) AS group_name, (SELECT g.details FROM event_groups g WHERE g.id = e.group_id) AS group_details FROM events e WHERE e.id = $1`, [id]);
   return r.rowCount ? { ok: true, value: eventOf(r.rows[0]) } : fail("Event not found.");
 }
 
@@ -278,7 +285,7 @@ export async function deleteEvent(db: Db, id: string): Promise<Result<true>> {
 }
 
 export async function getEvent(db: Db, id: string): Promise<Result<{ event: EventRow; items: ContentRow[]; media: MediaRow[] }>> {
-  const e = await db.query(`SELECT e.*, (SELECT COALESCE(array_agg(DISTINCT l.calendar_id ORDER BY l.calendar_id), '{}') FROM breeze_links l WHERE l.event_id = e.id) AS breeze_calendar_ids FROM events e WHERE e.id = $1`, [id]);
+  const e = await db.query(`SELECT e.*, (SELECT COALESCE(array_agg(DISTINCT l.calendar_id ORDER BY l.calendar_id), '{}') FROM breeze_links l WHERE l.event_id = e.id) AS breeze_calendar_ids, (SELECT g.name FROM event_groups g WHERE g.id = e.group_id) AS group_name, (SELECT g.details FROM event_groups g WHERE g.id = e.group_id) AS group_details FROM events e WHERE e.id = $1`, [id]);
   if (!e.rowCount) return fail("Event not found.");
   const items = await listContent(db, { eventId: id, includeCancelled: true });
   const media = await listMedia(db, { eventId: id });
@@ -552,7 +559,7 @@ export async function listMedia(db: Db, f: MediaFilters): Promise<MediaRow[]> {
   return r.rows.map(mediaOf);
 }
 
-async function getMediaRow(db: Db, id: string): Promise<MediaRow | null> {
+export async function getMediaRow(db: Db, id: string): Promise<MediaRow | null> {
   const r = await db.query(`${MEDIA_SELECT} WHERE ma.id = $1`, [id]);
   return r.rowCount ? mediaOf(r.rows[0]) : null;
 }
@@ -651,7 +658,7 @@ export async function dashboardSummary(db: Db, today: string) {
   const posts = await listContent(db, { from: today, to: until });
   const capture = await listMedia(db, { from: today, to: until });
   const upcomingEvents = (await db.query(
-    `SELECT e.*, (SELECT COALESCE(array_agg(DISTINCT l.calendar_id ORDER BY l.calendar_id), '{}') FROM breeze_links l WHERE l.event_id = e.id) AS breeze_calendar_ids FROM events e
+    `SELECT e.*, (SELECT COALESCE(array_agg(DISTINCT l.calendar_id ORDER BY l.calendar_id), '{}') FROM breeze_links l WHERE l.event_id = e.id) AS breeze_calendar_ids, (SELECT g.name FROM event_groups g WHERE g.id = e.group_id) AS group_name, (SELECT g.details FROM event_groups g WHERE g.id = e.group_id) AS group_details FROM events e
       WHERE NOT e.archived AND e.kind = 'event' AND COALESCE(e.end_date, e.start_date) >= $1
       ORDER BY e.start_date NULLS LAST LIMIT 8`,
     [today],
@@ -699,7 +706,7 @@ const shift = (d: string | null, n: number) => (d ? addDays(d, n) : null);
 export async function duplicateEvent(
   db: Db, id: string, input: { name: string; startDate?: string | null; shiftDays?: number | null }, createdBy: string,
 ): Promise<Result<{ event: EventRow; items: number; media: number }>> {
-  const src = await db.query(`SELECT e.*, (SELECT COALESCE(array_agg(DISTINCT l.calendar_id ORDER BY l.calendar_id), '{}') FROM breeze_links l WHERE l.event_id = e.id) AS breeze_calendar_ids FROM events e WHERE e.id = $1`, [id]);
+  const src = await db.query(`SELECT e.*, (SELECT COALESCE(array_agg(DISTINCT l.calendar_id ORDER BY l.calendar_id), '{}') FROM breeze_links l WHERE l.event_id = e.id) AS breeze_calendar_ids, (SELECT g.name FROM event_groups g WHERE g.id = e.group_id) AS group_name, (SELECT g.details FROM event_groups g WHERE g.id = e.group_id) AS group_details FROM events e WHERE e.id = $1`, [id]);
   if (!src.rowCount) return fail("Event not found.");
   const e = eventOf(src.rows[0]);
   if (!input.name) return fail("Give the copy a name.");

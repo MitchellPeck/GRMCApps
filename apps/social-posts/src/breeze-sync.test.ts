@@ -13,7 +13,7 @@ const TODAY = "2026-12-01";
 const OWNER = "owner@grmc.test";
 
 before(async () => {
-  await pool.query("DROP TABLE IF EXISTS gn_letter_reviews, gn_reminders, gn_pieces, gn_issues, gn_section_owners, gn_sections, gn_contributors, metricool_links, media_assets, content_items, recurrences, events, breeze_links, breeze_series, checklist_rules");
+  await pool.query("DROP TABLE IF EXISTS event_group_names, event_groups, gn_letter_reviews, gn_reminders, gn_pieces, gn_issues, gn_section_owners, gn_sections, gn_contributors, metricool_links, media_assets, content_items, recurrences, events, breeze_links, breeze_series, checklist_rules");
   await pool.query(SCHEMA_SQL);
 });
 
@@ -33,7 +33,7 @@ const inst = (id: string, eventId: string, name: string, date: string, cal = "10
 const sync = (today = TODAY) => syncBreeze(pool, today, fakeFetch);
 
 beforeEach(async () => {
-  await pool.query("TRUNCATE media_assets, content_items, events, breeze_links, breeze_series, checklist_rules CASCADE");
+  await pool.query("TRUNCATE media_assets, content_items, events, event_groups, breeze_links, breeze_series, checklist_rules CASCADE");
   await pool.query("DELETE FROM settings WHERE key LIKE 'breeze_%'");
   await setSetting(pool, "breeze_subdomain", "grmc");
   await setSetting(pool, "breeze_api_key", "KEY");
@@ -721,7 +721,7 @@ test("any one edit anywhere in the group keeps every row", async () => {
       "INSERT INTO post_drafts (run, key, text, content_item_id) SELECT 'r', 'k', 't', id FROM content_items WHERE event_id = $1", [newer])],
   ];
   for (const [what, edit] of edits) {
-    await pool.query("TRUNCATE media_assets, content_items, events, breeze_links, breeze_series, checklist_rules CASCADE");
+    await pool.query("TRUNCATE media_assets, content_items, events, event_groups, breeze_links, breeze_series, checklist_rules CASCADE");
     const ids = await duplicatePair();
     await edit(ids);
     const before = Number((await pool.query("SELECT (SELECT count(*) FROM content_items) + (SELECT count(*) FROM media_assets) AS n")).rows[0].n);
