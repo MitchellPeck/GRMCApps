@@ -529,3 +529,11 @@ header a.btn-hdr{text-decoration:none}
 .pl-events li:has(> .btn-sm) a:first-child,.pl-events li:has(> .pl-grouptag) a:first-child{flex:1;border-bottom:none}
 .pl-events li:last-child:has(> .btn-sm),.pl-events li:last-child:has(> .pl-grouptag){border-bottom:none}
 .pl-grouptag{text-decoration:none}
+.pl-events li:has(> .pl-grouptag) a:first-child{min-width:0}
+.pl-grouptag{flex:0 1 auto;min-width:0;max-width:40%;overflow:hidden;text-overflow:ellipsis}
+@media (max-width:520px){
+  .pl-events li:has(> .pl-grouptag){flex-wrap:wrap}
+  .pl-grouptag{max-width:100%;margin:0 0 8px 30px}
+}
+.pl-nameremove{border:none;background:none;padding:0 0 0 4px;font-size:13px;line-height:1;color:var(--muted);cursor:pointer}
+.pl-nameremove:hover{color:var(--navy)}

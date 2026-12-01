@@ -2,15 +2,14 @@ import { strict as assert } from "node:assert";
 import { test, before, beforeEach, after } from "node:test";
 import { Pool } from "pg";
 import { SCHEMA_SQL } from "./schema";
-import { createContent, createEvent, dashboardGaps, getContent, listMedia } from "./pipeline/repo";
-import { gatherGroupSendMedia } from "./metricool-media";
+import { createContent, createEvent, dashboardGaps, getContent, listMedia, updateEventAndImage } from "./pipeline/repo";
 import { resolveForDraft } from "./pipeline/caption";
 import { eventContext } from "./pipeline/groups";
 import { applyChecklist } from "./pipeline/checklist-repo";
 import { ChecklistItem } from "./pipeline/checklist";
 import {
   addGroupName, addToGroup, createGroup, createGroupMedia, getGroup, groupForName, joinGroup, listGroups,
-  refreshGroupDueDates, setDateTweak, takeOutOfGroup,
+  refreshGroupDueDates, removeGroupName, setDateTweak, takeOutOfGroup,
 } from "./pipeline/groups";
 
 const pool = new Pool({ connectionString: process.env.TEST_DATABASE_URL });
@@ -387,14 +386,103 @@ test("resolveForDraft uses group details then event notes", async () => {
   assert.equal((await resolveForDraft(pool, req)).effective.context, "Shared details");
 });
 
-test("a post with no file of its own gets the group graphic's file when it is sent", async () => {
+test("a post's group graphics offer this date's own file when its date task has one", async () => {
   const { g, e } = await grouped("Breakfast");
   const p = await createContent(pool, { title: "Post", eventId: e.id, publishDate: "2026-12-08" }, "t@x");
   assert.ok(p.ok);
-  assert.deepEqual(await gatherGroupSendMedia(pool, p.value.id), []);
-  await createGroupMedia(pool, g.id, { description: "no file yet", type: "graphic" });
-  await createGroupMedia(pool, g.id, { description: "IG feed", type: "graphic", fileLink: "https://media.example/a.jpg", fileType: "image", fileName: "a.jpg" });
-  await createGroupMedia(pool, g.id, { description: "From approvals", type: "graphic", approvalId: 42, approvalTitle: "Flyer" });
-  const picks = await gatherGroupSendMedia(pool, p.value.id);
-  assert.deepEqual(picks, [{ imageUrl: "https://media.example/a.jpg" }, { approvedImageId: "42" }]);
+  const feed = await createGroupMedia(pool, g.id, { description: "IG feed", type: "graphic", graphicType: "ig-feed",
+    fileLink: "https://media.example/group.jpg", fileType: "image", fileName: "group.jpg" });
+  const story = await createGroupMedia(pool, g.id, { description: "IG story", type: "graphic", graphicType: "ig-story",
+    fileLink: "https://media.example/story.jpg", fileType: "image", fileName: "story.jpg" });
+  assert.ok(feed.ok && story.ok);
+  // A date task with no file yet changes nothing.
+  const task = (await pool.query(
+    `INSERT INTO media_assets (event_id, description, type, graphic_type, date_tweak, kind, status)
+     VALUES ($1, 'Update the date on the graphic', 'graphic', 'ig-feed', true, 'collect', 'needed') RETURNING id`, [e.id])).rows[0];
+  const links = async () => {
+    const d = await getContent(pool, p.value.id);
+    assert.ok(d.ok);
+    assert.deepEqual(d.value.group, { id: g.id, name: "Breakfast" });
+    return d.value.groupMedia.map((x) => x.fileLink);
+  };
+  assert.deepEqual(await links(), ["https://media.example/group.jpg", "https://media.example/story.jpg"]);
+  await pool.query("UPDATE media_assets SET file_link = 'https://media.example/dated.jpg', file_type = 'image', status = 'captured' WHERE id = $1", [task.id]);
+  assert.deepEqual(await links(), ["https://media.example/dated.jpg", "https://media.example/story.jpg"]);
+});
+
+// ── Final review fixes ──────────────────────────────────────────────────────
+
+const namesOf = async (groupId: string) =>
+  (await pool.query("SELECT name_key FROM event_group_names WHERE group_id = $1 ORDER BY name_key", [groupId])).rows.map((r) => r.name_key);
+
+test("taking out the last event with a name drops that name from the group", async () => {
+  const g = await createGroup(pool, "Men's Breakfast");
+  await addGroupName(pool, g.id, "Choir Night");
+  const a = await ruleEvent("Men's Breakfast", "2026-12-20");
+  const b = await ruleEvent("Men's Breakfast", "2027-01-14");
+  const c = await ruleEvent("Choir Night", "2027-02-11");
+  for (const e of [a, b, c]) await join(g.id, e.id);
+  // Another live event still has the name: it stays.
+  assert.ok((await takeOutOfGroup(pool, a.id)).ok);
+  assert.deepEqual(await namesOf(g.id), ["choir night", "men's breakfast"]);
+  // The last one with it: gone, so a new "Choir Night" no longer joins.
+  assert.ok((await takeOutOfGroup(pool, c.id)).ok);
+  assert.deepEqual(await namesOf(g.id), ["men's breakfast"]);
+  assert.equal(await groupForName(pool, "Choir Night"), null);
+  // An archived event with the name doesn't keep it.
+  await pool.query("UPDATE events SET archived = true WHERE id = $1", [b.id]);
+  const d = await ruleEvent("Men's Breakfast", "2027-03-11");
+  await join(g.id, d.id);
+  assert.ok((await takeOutOfGroup(pool, d.id)).ok);
+  assert.deepEqual(await namesOf(g.id), []);
+  // The taken-out event can now be put in another group by hand.
+  const other = await addToGroup(pool, c.id, { newName: "Evening Choir" }, "2026-12-01");
+  assert.ok(other.ok, other.ok ? "" : other.error);
+  assert.deepEqual(other.value.names, ["choir night", "evening choir"]);
+});
+
+test("removeGroupName stops a name joining; the last name can go too", async () => {
+  const g = await createGroup(pool, "Men's Breakfast");
+  await addGroupName(pool, g.id, "Mens Brunch");
+  const r = await removeGroupName(pool, g.id, "mens brunch");
+  assert.ok(r.ok, r.ok ? "" : r.error);
+  assert.deepEqual(r.ok && r.value.names, ["men's breakfast"]);
+  assert.equal(await groupForName(pool, "Mens Brunch"), null);
+  const last = await removeGroupName(pool, g.id, "Men's  Breakfast");
+  assert.ok(last.ok);
+  assert.deepEqual(last.ok && last.value.names, []);
+  const other = await createGroup(pool, "Other");
+  assert.equal((await removeGroupName(pool, other.id, "men's breakfast")).ok, false);
+  assert.equal((await removeGroupName(pool, "00000000-0000-0000-0000-000000000000", "x")).ok, false);
+});
+
+test("a group with graphics can't be deleted out from under them", async () => {
+  const fk = (await pool.query(
+    `SELECT confdeltype FROM pg_constraint WHERE conrelid = 'media_assets'::regclass AND contype = 'f'
+        AND confrelid = 'event_groups'::regclass`)).rows;
+  assert.deepEqual(fk.map((r) => r.confdeltype), ["r"]);
+  const g = await createGroup(pool, "Breakfast");
+  await createGroupMedia(pool, g.id, { description: "IG feed", type: "graphic" });
+  await assert.rejects(pool.query("DELETE FROM event_groups WHERE id = $1", [g.id]));
+  // Running the schema again keeps it so.
+  await pool.query(SCHEMA_SQL);
+  assert.equal((await pool.query(
+    `SELECT count(*)::int AS n FROM pg_constraint WHERE conrelid = 'media_assets'::regclass AND contype = 'f'
+        AND confrelid = 'event_groups'::regclass AND confdeltype = 'r'`)).rows[0].n, 1);
+});
+
+test("archiving a group's next date moves its graphic's due date without a sync", async () => {
+  const g = await createGroup(pool, "Men's Breakfast");
+  const a = await ruleEvent("Men's Breakfast", "2026-12-20");
+  const b = await ruleEvent("Men's Breakfast", "2027-01-14");
+  await join(g.id, a.id);
+  await join(g.id, b.id);
+  assert.equal((await groupGraphics(g.id))[0].gather_date, "2026-12-10");
+  const r = await updateEventAndImage(pool, a.id, { archived: true }, undefined, "2026-12-01");
+  assert.ok(r.ok, r.ok ? "" : r.error);
+  assert.equal((await groupGraphics(g.id))[0].gather_date, "2027-01-04");
+  // Moving the date by hand follows too.
+  const m = await updateEventAndImage(pool, b.id, { startDate: "2027-01-21" }, undefined, "2026-12-01");
+  assert.ok(m.ok);
+  assert.equal((await groupGraphics(g.id))[0].gather_date, "2027-01-11");
 });

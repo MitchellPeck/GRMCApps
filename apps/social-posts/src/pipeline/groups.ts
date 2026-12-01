@@ -2,7 +2,7 @@
 // shared details. A group owns the names it answers to (normalised by matchKey).
 import { Pool, PoolClient } from "pg";
 import { matchKey } from "./breeze-dedupe";
-import { EventRow, MediaRow, eventOf, mediaOf, MEDIA_SELECT, getMediaRow, createEventMedia } from "./repo";
+import { EventRow, MediaRow, eventOf, mediaOf, MEDIA_SELECT, getMediaRow, createEventMedia, refreshGroupDueDates } from "./repo";
 import { MediaInput, Result, resolveMediaStatus } from "./rules";
 
 type Db = Pool | PoolClient;
@@ -241,22 +241,56 @@ export async function addToGroup(
   }
 }
 
-/** Out for good: the sync never puts it back. Nothing is moved or recreated. */
-export async function takeOutOfGroup(db: Db, eventId: string): Promise<Result<true>> {
+/**
+ * Out for good: the sync never puts it back. Nothing is moved or recreated.
+ * If no other live event in the group has its name, the group stops answering
+ * to that name, so new events by that name stop joining. With `today`, the
+ * group's graphics then follow its next date.
+ */
+export async function takeOutOfGroup(db: Db, eventId: string, today?: string): Promise<Result<true>> {
   const owned = db instanceof Pool ? await db.connect() : null;
   const c = owned ?? (db as PoolClient);
   try {
     if (owned) await c.query("BEGIN");
     await c.query(SYNC_LOCK);
-    const r = await c.query(
-      "UPDATE events SET group_id = NULL, group_source = NULL, group_excluded = true WHERE id = $1", [eventId]);
+    const ev = (await c.query("SELECT id, name, group_id FROM events WHERE id = $1 FOR UPDATE", [eventId])).rows[0];
+    if (!ev) { if (owned) await c.query("ROLLBACK"); return fail("Event not found."); }
+    await c.query("UPDATE events SET group_id = NULL, group_source = NULL, group_excluded = true WHERE id = $1", [eventId]);
+    if (ev.group_id) {
+      const key = matchKey(ev.name);
+      const others: string[] = (await c.query(
+        "SELECT name FROM events WHERE group_id = $1 AND NOT archived", [ev.group_id])).rows.map((r) => r.name);
+      if (key && !others.some((n) => matchKey(n) === key)) {
+        await c.query("DELETE FROM event_group_names WHERE group_id = $1 AND name_key = $2", [ev.group_id, key]);
+      }
+      if (today) await refreshGroupDueDates(c, ev.group_id, today);
+    }
     if (owned) await c.query("COMMIT");
-    return r.rowCount ? { ok: true, value: true } : fail("Event not found.");
+    return { ok: true, value: true };
   } catch (e) {
     if (owned) await c.query("ROLLBACK").catch(() => undefined);
     throw e;
   } finally {
     owned?.release();
+  }
+}
+
+/** The group stops answering to this name; events already in it stay. A group may be left with no names. */
+export async function removeGroupName(db: Pool, id: string, name: string): Promise<Result<GroupRow>> {
+  const c = await db.connect();
+  try {
+    await c.query("BEGIN");
+    await c.query(SYNC_LOCK);
+    if (!(await loadGroup(c, id))) { await c.query("ROLLBACK"); return fail("Group not found."); }
+    const r = await c.query("DELETE FROM event_group_names WHERE group_id = $1 AND name_key = $2", [id, matchKey(name)]);
+    if (!r.rowCount) { await c.query("ROLLBACK"); return fail("This group doesn't have that name."); }
+    await c.query("COMMIT");
+    return { ok: true, value: (await loadGroup(db, id))! };
+  } catch (e) {
+    await c.query("ROLLBACK").catch(() => undefined);
+    throw e;
+  } finally {
+    c.release();
   }
 }
 
@@ -352,25 +386,7 @@ export async function autoGroup(c: PoolClient, today: string): Promise<{ joined:
   return { joined, created };
 }
 
-/**
- * Open group graphics made by a rule are due their days-before ahead of the
- * group's next upcoming date; with no upcoming date they keep their date.
- * Direct SQL: these are not hand edits. Returns how many moved.
- */
-export async function refreshGroupDueDates(c: Db, groupId: string | null, today: string): Promise<number> {
-  const r = await c.query(
-    `UPDATE media_assets ma
-        SET gather_date = nx.next_date - ma.rule_days_before,
-            status = CASE WHEN ma.status = 'needed' THEN 'scheduled' ELSE ma.status END
-       FROM (SELECT group_id, min(start_date) AS next_date FROM events
-              WHERE group_id IS NOT NULL AND NOT archived AND start_date >= $2::date
-                AND ($1::text IS NULL OR group_id = $1) GROUP BY group_id) nx
-      WHERE ma.group_id = nx.group_id AND ma.status IN ('needed','scheduled') AND NOT ma.due_edited
-        AND ma.rule_days_before IS NOT NULL
-        AND ma.gather_date IS DISTINCT FROM (nx.next_date - ma.rule_days_before)`,
-    [groupId, today]);
-  return r.rowCount ?? 0;
-}
+export { refreshGroupDueDates };
 
 /** What drafting knows about an event: the group's shared details, a blank line, then the event's own notes. */
 export function eventContext(groupDetails: string | null | undefined, notes: string | null | undefined): string {

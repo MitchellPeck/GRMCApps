@@ -6,7 +6,7 @@ import { getMetricoolCreds, listBrands, normalizeMedia, PublishMode } from "../m
 import { listApprovedImages, getApprovedImageBytes } from "../approvals-client";
 import { getR2Creds, uploadPublic } from "../r2";
 import { sendToMetricool } from "../pipeline/metricool-send";
-import { gatherGroupSendMedia, gatherSendMedia } from "../metricool-media";
+import { gatherSendMedia } from "../metricool-media";
 
 interface SendBody {
   text: string; networks: string[]; dateTime: string; timezone: string;
@@ -32,15 +32,6 @@ function imageRefOf(b: SendBody): string {
   if (b.imageData) return "upload";
   if (b.media && b.media.length) return b.media.map((m) => m.approvedImageId || m.imageUrl || "").join(" ");
   return b.approvedImageId || b.imageUrl || "";
-}
-
-// A post of a grouped event with no image of its own goes out with the group's graphics. The send box
-// always says what it ticked (even nothing), so this only fills in for a caller that said nothing.
-async function withGroupMedia(b: SendBody): Promise<SendBody> {
-  const said = b.media !== undefined || !!b.imageData || !!(b.imageUrl && b.imageUrl.trim()) || !!(b.approvedImageId && String(b.approvedImageId).trim());
-  if (said || !b.contentItemId) return b;
-  const media = await gatherGroupSendMedia(pool, b.contentItemId);
-  return media.length ? { ...b, media } : b;
 }
 
 export async function metricoolRoutes(app: FastifyInstance): Promise<void> {
@@ -71,7 +62,7 @@ export async function metricoolRoutes(app: FastifyInstance): Promise<void> {
       sourceType: b.sourceType || "", sourceRef: b.sourceRef || "", imageRef: imageRefOf(b), createdBy: getIdentity(req).email,
     }, {
       creds: () => getMetricoolCreds(pool),
-      media: async (creds) => gatherSendMedia(await withGroupMedia(b), {
+      media: (creds) => gatherSendMedia(b, {
         approvedBytes: (id) => getApprovedImageBytes(getIdentity(req), id),
         toR2: async (bytes, contentType, seed) => uploadPublic(await getR2Creds(pool), bytes, contentType, seed),
         normalize: (url) => normalizeMedia(creds, url),

@@ -252,25 +252,31 @@ export async function clearEventReview(db: Db, id: string): Promise<Result<true>
   return r.rowCount ? { ok: true, value: true } : fail("Event not found.");
 }
 
-/** Edit an event and set its picture as one unit: if either fails, neither is saved. */
-export async function updateEventAndImage(pool: Pool, id: string, input: EventInput, image?: string): Promise<Result<EventRow>> {
+/**
+ * Edit an event and set its picture as one unit: if either fails, neither is saved.
+ * With `today`, a grouped event's group graphics then follow its (possibly new) next date.
+ */
+export async function updateEventAndImage(pool: Pool, id: string, input: EventInput, image?: string, today?: string): Promise<Result<EventRow>> {
   const client = await pool.connect();
+  let r: Result<EventRow>;
   try {
     await client.query("BEGIN");
     if (image !== undefined) {
       const set = await setEventImage(client, id, image);
       if (!set.ok) { await client.query("ROLLBACK"); return set; }
     }
-    const r = await updateEvent(client, id, input);
+    r = await updateEvent(client, id, input);
     if (!r.ok) { await client.query("ROLLBACK"); return r; }
     await client.query("COMMIT");
-    return r;
   } catch (e) {
     await client.query("ROLLBACK").catch(() => undefined);
     throw e;
   } finally {
     client.release();
   }
+  // After the commit, on its own: no event lock is held while the group's graphics are updated.
+  if (today && r.value.groupId) await refreshGroupDueDates(pool, r.value.groupId, today);
+  return r;
 }
 
 export async function setEventImage(db: Db, id: string, url: string): Promise<Result<true>> {
@@ -279,9 +285,32 @@ export async function setEventImage(db: Db, id: string, url: string): Promise<Re
 }
 
 // Deleting an event never deletes its posts: the FK clears their event_id.
-export async function deleteEvent(db: Db, id: string): Promise<Result<true>> {
-  const r = await db.query("DELETE FROM events WHERE id = $1", [id]);
-  return r.rowCount ? { ok: true, value: true } : fail("Event not found.");
+// With `today`, its group's graphics then follow the group's next date.
+export async function deleteEvent(db: Db, id: string, today?: string): Promise<Result<true>> {
+  const r = await db.query("DELETE FROM events WHERE id = $1 RETURNING group_id", [id]);
+  if (!r.rowCount) return fail("Event not found.");
+  if (today && r.rows[0].group_id) await refreshGroupDueDates(db, r.rows[0].group_id, today);
+  return { ok: true, value: true };
+}
+
+/**
+ * Open group graphics made by a rule are due their days-before ahead of the
+ * group's next upcoming date; with no upcoming date they keep their date.
+ * Direct SQL: these are not hand edits. Returns how many moved.
+ */
+export async function refreshGroupDueDates(c: Db, groupId: string | null, today: string): Promise<number> {
+  const r = await c.query(
+    `UPDATE media_assets ma
+        SET gather_date = nx.next_date - ma.rule_days_before,
+            status = CASE WHEN ma.status = 'needed' THEN 'scheduled' ELSE ma.status END
+       FROM (SELECT group_id, min(start_date) AS next_date FROM events
+              WHERE group_id IS NOT NULL AND NOT archived AND start_date >= $2::date
+                AND ($1::text IS NULL OR group_id = $1) GROUP BY group_id) nx
+      WHERE ma.group_id = nx.group_id AND ma.status IN ('needed','scheduled') AND NOT ma.due_edited
+        AND ma.rule_days_before IS NOT NULL
+        AND ma.gather_date IS DISTINCT FROM (nx.next_date - ma.rule_days_before)`,
+    [groupId, today]);
+  return r.rowCount ?? 0;
 }
 
 export async function getEvent(db: Db, id: string): Promise<Result<{ event: EventRow; items: ContentRow[]; media: MediaRow[] }>> {
@@ -328,8 +357,13 @@ export async function getContentRow(db: Db, id: string): Promise<ContentRow | nu
 
 export interface ContentDetail {
   item: ContentRow; media: MediaRow[];
-  /** The graphics of the group this post's event is in, shown after its own media. They belong to the group. */
+  /**
+   * The graphics of the group this post's event is in, shown after its own media. Where this date's
+   * "update the date" task of a type has a file, that task stands in for the group's graphic of the type.
+   */
   groupMedia: MediaRow[];
+  /** The group this post's event is in. */
+  group: { id: string; name: string } | null;
   /** Where the caption came from, when the automated drafting wrote it. */
   source: { kind: "series"; seriesName: string; postNumber: number } | { kind: "run"; run: string; key: string; draftedAt: string } | null;
   /** The recurring post this is one occurrence of. */
@@ -340,10 +374,21 @@ export async function getContent(db: Db, id: string): Promise<Result<ContentDeta
   const item = await getContentRow(db, id);
   if (!item) return fail("Post not found.");
   const media = await listMedia(db, { contentItemId: id });
-  const groupMedia = item.eventId
+  const g = item.eventId
     ? (await db.query(
-        `${MEDIA_SELECT} WHERE ma.group_id = (SELECT x.group_id FROM events x WHERE x.id = $1) ORDER BY ma.created_at`, [item.eventId])).rows.map(mediaOf)
-    : [];
+        "SELECT g.id, g.name FROM events x JOIN event_groups g ON g.id = x.group_id WHERE x.id = $1", [item.eventId])).rows[0]
+    : undefined;
+  const group: ContentDetail["group"] = g ? { id: g.id, name: g.name } : null;
+  let groupMedia: MediaRow[] = [];
+  if (group) {
+    const shared = (await db.query(`${MEDIA_SELECT} WHERE ma.group_id = $1 ORDER BY ma.created_at, ma.id`, [group.id])).rows.map(mediaOf);
+    // This date's own version of a graphic, once it has a file.
+    const dated = (await db.query(
+      `${MEDIA_SELECT} WHERE ma.event_id = $1 AND ma.date_tweak AND ma.graphic_type IS NOT NULL
+          AND (ma.approval_id IS NOT NULL OR (ma.file_link <> '' AND ma.file_type <> ''))
+        ORDER BY ma.created_at, ma.id`, [item.eventId])).rows.map(mediaOf);
+    groupMedia = shared.map((m) => (m.graphicType && dated.find((d) => d.graphicType === m.graphicType)) || m);
+  }
   let source: ContentDetail["source"] = null;
   if (item.seriesId != null && item.postIdx != null) {
     const s = await db.query("SELECT name FROM series WHERE id = $1", [item.seriesId]);
@@ -363,7 +408,7 @@ export async function getContent(db: Db, id: string): Promise<Result<ContentDeta
       }) };
     }
   }
-  return { ok: true, value: { item, media, groupMedia, source, recurrence } };
+  return { ok: true, value: { item, media, groupMedia, group, source, recurrence } };
 }
 
 const CONTENT_COLUMNS: Record<string, string> = {
@@ -698,11 +743,12 @@ export async function dashboardGaps(db: Db, today: string): Promise<{ today: str
   const liveGroups = new Set<string>((await db.query(
     `SELECT DISTINCT group_id FROM events WHERE group_id IS NOT NULL AND NOT archived AND breeze_missing_since IS NULL
         AND COALESCE(end_date, start_date) >= $1`, [today])).rows.map((r) => r.group_id as string));
-  // One row per event: its post and event-level graphic counts, for the event gaps.
+  // One row per event: its post and graphic counts (its own and its group's), for the event gaps.
   const evRows = (await db.query(
     `SELECT e.id, e.name, e.source, e.start_date, e.archived, e.breeze_missing_since,
             (SELECT count(*) FROM content_items ci WHERE ci.event_id = e.id AND ci.status <> 'cancelled')::int AS items,
-            (SELECT count(*) FROM media_assets ma WHERE ma.event_id = e.id)::int AS graphics
+            (SELECT count(*) FROM media_assets ma WHERE ma.event_id = e.id
+                OR (e.group_id IS NOT NULL AND ma.group_id = e.group_id))::int AS graphics
        FROM events e`,
   )).rows;
   const events: GapEvent[] = evRows.map((r) => ({

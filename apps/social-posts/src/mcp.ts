@@ -91,7 +91,7 @@ export const TOOLS: Tool[] = [
   },
   {
     name: "get_post", readOnly: true,
-    description: "One post in full: the post, its media (things to collect and attached files), the graphics of its event's group (groupMedia), where its caption came from, and the recurring post it belongs to.",
+    description: "One post in full: the post, its media (things to collect and attached files), the graphics of its event's group (groupMedia; where this date's \"update the date\" task has a file, that task is listed in place of the group's graphic of its type), where its caption came from, and the recurring post it belongs to.",
     inputSchema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
     run: async (a, { db }) => {
       const r = await getContent(db, String(a.id || ""));

@@ -129,6 +129,7 @@ export async function buildDigests(
         AND e.start_date BETWEEN $1 AND $2
         AND NOT EXISTS (SELECT 1 FROM content_items c WHERE c.event_id = e.id AND c.status <> 'cancelled')
         AND NOT EXISTS (SELECT 1 FROM media_assets m WHERE m.event_id = e.id)
+        AND NOT EXISTS (SELECT 1 FROM media_assets m WHERE e.group_id IS NOT NULL AND m.group_id = e.group_id)
       ORDER BY e.start_date, e.name`, [today, addDays(today, GAP_THRESHOLDS.noChecklistDays)]);
   for (const r of bare.rows) add(r.owner_email, "noChecklist", `${r.name}, ${when(r.d)}`, r.id);
 

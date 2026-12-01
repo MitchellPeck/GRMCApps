@@ -34,7 +34,7 @@ import { applyRulesToEvent, listSeries, setSeriesMode, syncBreeze } from "../pip
 import { createRule, deleteRule, listRules, updateRule } from "../pipeline/checklist-repo";
 import { buildDigests, digestText } from "../pipeline/digest";
 import { createEventMedia } from "../pipeline/repo";
-import { addGroupName, addToGroup, createGroupMedia, getGroup, listGroups, setDateTweak, takeOutOfGroup, updateGroup } from "../pipeline/groups";
+import { addGroupName, addToGroup, createGroupMedia, getGroup, listGroups, removeGroupName, setDateTweak, takeOutOfGroup, updateGroup } from "../pipeline/groups";
 import { getIdentity } from "../identity";
 import { referenceDate } from "../schedule";
 import { GAP_THRESHOLDS, PLATFORMS, UPCOMING_DAYS } from "../pipeline/config";
@@ -144,7 +144,8 @@ export async function pipelineRoutes(app: FastifyInstance, opts: PipelineRouteOp
     // The picture Grace Notes shows for this event (set by hand, from an upload).
     const image = (req.body as Record<string, unknown> | null)?.imageUrl;
     if (image !== undefined && typeof image !== "string") return { ok: false as const, error: "imageUrl must be text." };
-    const r = await updateEventAndImage(pool, id, input.value, image === undefined ? undefined : (image as string).trim());
+    // A grouped event's edit (a new date, archiving) can move its group's next date.
+    const r = await updateEventAndImage(pool, id, input.value, image === undefined ? undefined : (image as string).trim(), await referenceDate(pool));
     return r.ok ? { ok: true, event: r.value } : r;
   }));
 
@@ -155,7 +156,7 @@ export async function pipelineRoutes(app: FastifyInstance, opts: PipelineRouteOp
   }));
 
   app.delete("/api/pipeline/events/:id", async (req) => guard(async () => {
-    const r = await deleteEvent(pool, (req.params as { id: string }).id);
+    const r = await deleteEvent(pool, (req.params as { id: string }).id, await referenceDate(pool));
     return r.ok ? { ok: true } : r;
   }));
 
@@ -525,7 +526,7 @@ async function breezeRoutes(app: FastifyInstance, opts: PipelineRouteOpts): Prom
   }));
 
   app.post("/api/pipeline/events/:id/apply-rules", async (req) => guard(async () => {
-    const r = await applyRulesToEvent(db, id(req));
+    const r = await applyRulesToEvent(db, id(req), await referenceDate(db));
     return r.ok ? { ok: true, ...r.value } : r;
   }));
 
@@ -571,6 +572,14 @@ async function breezeRoutes(app: FastifyInstance, opts: PipelineRouteOpts): Prom
     return g.ok ? { ok: true, ...g.value } : g;
   }));
 
+  // The group stops answering to a name (the key as the page lists it); events already in it stay.
+  app.delete("/api/pipeline/groups/:id/names/:key", async (req) => guard(async () => {
+    const r = await removeGroupName(db, id(req), (req.params as { key: string }).key);
+    if (!r.ok) return r;
+    const g = await getGroup(db, id(req));
+    return g.ok ? { ok: true, ...g.value } : g;
+  }));
+
   app.post("/api/pipeline/groups/:id/media", async (req) => guard(async () => {
     const input = parseMediaInput(req.body, "create");
     if (!input.ok) return input;
@@ -589,7 +598,7 @@ async function breezeRoutes(app: FastifyInstance, opts: PipelineRouteOpts): Prom
   }));
 
   app.delete("/api/pipeline/events/:id/group", async (req) => guard(async () => {
-    const r = await takeOutOfGroup(db, id(req));
+    const r = await takeOutOfGroup(db, id(req), await referenceDate(db));
     return r.ok ? { ok: true } : r;
   }));
 

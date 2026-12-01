@@ -70,3 +70,16 @@ test("group graphics and the date switch", async () => {
   assert.equal(tasks, 1);
   assert.equal((await call("PATCH", `/api/pipeline/groups/${gid}`, { dateTweak: "yes" })).ok, false);
 });
+
+test("a name can be removed from a group", async () => {
+  const ev = await createEvent(pool, { name: "Breakfast", startDate: "2099-01-10" });
+  const gid = (await call("POST", `/api/pipeline/events/${ev.id}/group`, { newName: "Breakfast" })).group.id;
+  assert.ok((await call("POST", `/api/pipeline/groups/${gid}/names`, { name: "Brunch" })).ok);
+  const r = await call("DELETE", `/api/pipeline/groups/${gid}/names/${encodeURIComponent("brunch")}`);
+  assert.ok(r.ok, r.error);
+  assert.deepEqual(r.group.names, ["breakfast"]);
+  const last = await call("DELETE", `/api/pipeline/groups/${gid}/names/breakfast`);
+  assert.ok(last.ok, last.error);
+  assert.deepEqual(last.group.names, []);
+  assert.equal((await call("DELETE", `/api/pipeline/groups/${gid}/names/nothing`)).ok, false);
+});

@@ -2,6 +2,7 @@ import { PoolClient } from "pg";
 import { BreezeInstance } from "../breeze";
 import { ChecklistRule, resolveChecklist } from "./checklist";
 import { applyChecklist } from "./checklist-repo";
+import { joinGroup } from "./groups";
 
 // Two Breeze copies are "the same event" only when the name matches exactly
 // apart from case and spacing, so near-misses are never merged by accident.
@@ -132,7 +133,7 @@ const TOUCHED = `
  * checklist from all its calendars. A touched group is left alone; the
  * dashboard shows it. Returns how many events were removed.
  */
-export async function mergeDuplicates(c: PoolClient, rules: ChecklistRule[], calendarOrder: string[]): Promise<number> {
+export async function mergeDuplicates(c: PoolClient, rules: ChecklistRule[], calendarOrder: string[], today: string): Promise<number> {
   const rows = (await c.query(
     `SELECT * FROM events WHERE source = 'breeze' AND NOT archived AND start_date IS NOT NULL ORDER BY created_at, id`)).rows;
   const groups = new Map<string, Record<string, any>[]>();
@@ -186,6 +187,8 @@ export async function mergeDuplicates(c: PoolClient, rules: ChecklistRule[], cal
 
     const date: string = keep.anchor_date ?? keep.start_date;
     if (items.length) await applyChecklist(c, keep.id, items, { name: keep.name, date, ownerEmail: keep.owner_email }, SYNC_BY);
+    // Still in its group (the sync's grouping skips it): the new graphics go to the group, as when it joined.
+    if (keep.group_id) await joinGroup(c, keep.group_id, keep.id, keep.group_source ?? "name", today);
   }
   return removed;
 }

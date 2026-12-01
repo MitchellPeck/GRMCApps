@@ -7,7 +7,8 @@ import { resolveChecklist } from "./pipeline/checklist";
 import { applyChecklist, createRule, listRules } from "./pipeline/checklist-repo";
 import { applyRulesToEvent, listSeries, setSeriesMode, syncBreeze } from "./pipeline/breeze-sync";
 import { getSetting, getSettingsView, setSetting } from "./settings";
-import { addToGroup, takeOutOfGroup } from "./pipeline/groups";
+import { addToGroup, joinGroup, setDateTweak, takeOutOfGroup } from "./pipeline/groups";
+import { buildDigests } from "./pipeline/digest";
 
 const pool = new Pool({ connectionString: process.env.TEST_DATABASE_URL });
 const TODAY = "2026-12-01";
@@ -387,16 +388,16 @@ test("not connected → skipped, no queries to Breeze", async () => {
 test("applyRulesToEvent works once on an empty event and refuses a second time", async () => {
   await nameRule("egg hunt", [post("{event} invite", 10), { kind: "graphic", graphicType: "ig-feed", daysBefore: 12 }]);
   const ev = await createEvent(pool, { name: "Easter Egg Hunt", startDate: "2027-03-27", ownerEmail: "me@x" });
-  const r = await applyRulesToEvent(pool, ev.id);
+  const r = await applyRulesToEvent(pool, ev.id, TODAY);
   assert.ok(r.ok);
   assert.deepEqual(r.value, { posts: 1, graphics: 1 });
   const [p] = await postsOf(ev.id);
   assert.deepEqual([p.publish_date, p.owner_email], ["2027-03-17", "me@x"]);
-  assert.equal((await applyRulesToEvent(pool, ev.id)).ok, false);
+  assert.equal((await applyRulesToEvent(pool, ev.id, TODAY)).ok, false);
   assert.equal((await postsOf(ev.id)).length, 1);
   const none = await createEvent(pool, { name: "Board meeting", startDate: "2027-03-27" });
-  assert.equal((await applyRulesToEvent(pool, none.id)).ok, false);
-  assert.equal((await applyRulesToEvent(pool, "missing-id")).ok, false);
+  assert.equal((await applyRulesToEvent(pool, none.id, TODAY)).ok, false);
+  assert.equal((await applyRulesToEvent(pool, "missing-id", TODAY)).ok, false);
 });
 
 test("a synced event gets one link per Breeze copy", async () => {
@@ -996,4 +997,86 @@ test("dedupe runs before grouping", async () => {
   assert.ok(evs[0].group_id && evs[0].group_id === evs[1].group_id);
   assert.equal(await count("event_groups"), 1);
   assert.equal(r.grouped, 2);
+});
+
+// ── Final review fixes ──────────────────────────────────────────────────────
+
+test("graphics-only rule: grouped dates are planned, and applying rules again adds no per-date graphic", async () => {
+  await nameRule(MB, [graphic()]);
+  feed["10"] = breakfasts(["2026-12-05", "2026-12-12"]);
+  await sync();
+  const evs = await events();
+  assert.ok(evs[0].group_id && evs[0].group_id === evs[1].group_id);
+  assert.equal((await groupMedia()).length, 1);
+  const noChecklist = (await dashboardGaps(pool, TODAY)).gaps.find((g) => g.key === "no-checklist")!.ids;
+  assert.ok(!evs.some((e) => noChecklist.includes(e.id)));
+  const digests = await buildDigests(pool, TODAY, null, "https://x.test", OWNER);
+  assert.deepEqual(digests.flatMap((d) => d.noChecklist), []);
+
+  const r = await applyRulesToEvent(pool, evs[0].id, TODAY);
+  assert.ok(r.ok, r.ok ? "" : r.error);
+  assert.equal((await eventMedia()).length, 0);
+  assert.equal((await groupMedia()).length, 1);
+});
+
+test("applying rules to a grouped date with the date switch on gives it a date task, not a second graphic", async () => {
+  await nameRule(MB, [graphic()]);
+  feed["10"] = breakfasts(["2026-12-05", "2026-12-12"]);
+  await sync();
+  const evs = await events();
+  assert.ok((await setDateTweak(pool, evs[0].group_id, true, TODAY)).ok);
+  await pool.query("DELETE FROM media_assets WHERE event_id = $1", [evs[1].id]);
+  assert.ok((await applyRulesToEvent(pool, evs[1].id, TODAY)).ok);
+  const own = (await eventMedia()).filter((m) => m.event_id === evs[1].id);
+  assert.equal(own.length, 1);
+  assert.equal(own[0].date_tweak, true);
+  assert.equal((await groupMedia()).length, 1);
+});
+
+test("a merged duplicate that stays in its group gives its new graphic to the group", async () => {
+  await calRule([graphic()], "10");
+  await calRule([graphic()], "20");
+  const keep = await legacy("s1", "i1", "10", MB, "2026-12-05", 30);
+  await legacy("s2", "i2", "20", MB, "2026-12-05", 10);
+  const later = await legacy("s3", "i3", "10", MB, "2027-01-09", 20);
+  // keep and later already form a name group (as an earlier sync would have made).
+  const g = (await pool.query("INSERT INTO event_groups (name) VALUES ($1) RETURNING id", [MB])).rows[0].id;
+  await pool.query("INSERT INTO event_group_names (group_id, name_key) VALUES ($1, $2)", [g, "men's breakfast"]);
+  const c = await pool.connect();
+  try {
+    await c.query("BEGIN");
+    await joinGroup(c, g, keep, "name", TODAY);
+    await joinGroup(c, g, later, "name", TODAY);
+    await c.query("COMMIT");
+  } finally { c.release(); }
+  feed["10"] = [inst("i1", "s1", MB, "2026-12-05", "10"), inst("i3", "s3", MB, "2027-01-09", "10")];
+  feed["20"] = [inst("i2", "s2", MB, "2026-12-05", "20")];
+  const r = await sync();
+  assert.equal(r.merged, 1);
+  assert.equal((await events()).length, 2);
+  assert.equal((await events("id = $1", [keep]))[0].group_id, g);
+  assert.equal((await eventMedia()).length, 0);
+  assert.equal((await groupMedia()).length, 1);
+});
+
+test("a grouping error leaves the rest of the sync saved", async () => {
+  await calRule([graphic()]);
+  await pool.query(`CREATE OR REPLACE FUNCTION boom_group() RETURNS trigger AS $$
+    BEGIN RAISE EXCEPTION 'boom'; END $$ LANGUAGE plpgsql`);
+  await pool.query("CREATE TRIGGER boom_group BEFORE INSERT ON event_groups FOR EACH ROW EXECUTE FUNCTION boom_group()");
+  try {
+    feed["10"] = breakfasts(["2026-12-05", "2027-01-09"]);
+    const r = await sync();
+    assert.deepEqual(r.failedCalendars, []);
+    assert.equal(r.created, 2);
+    assert.equal(r.grouped, 0);
+    const evs = await events();
+    assert.equal(evs.length, 2);
+    assert.ok(evs.every((e) => e.group_id === null));
+    assert.equal((await eventMedia()).length, 2);
+  } finally {
+    await pool.query("DROP TRIGGER boom_group ON event_groups");
+  }
+  const again = await sync();
+  assert.equal(again.grouped, 2);
 });

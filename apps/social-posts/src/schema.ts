@@ -383,7 +383,21 @@ DO $$ BEGIN
   END IF;
 END $$;
 CREATE INDEX IF NOT EXISTS events_group_idx ON events (group_id);
-ALTER TABLE media_assets ADD COLUMN IF NOT EXISTS group_id text REFERENCES event_groups(id) ON DELETE CASCADE;
+ALTER TABLE media_assets ADD COLUMN IF NOT EXISTS group_id text REFERENCES event_groups(id) ON DELETE RESTRICT;
+-- A group's graphics are never removed with it: a group that still has graphics can't be deleted.
+-- Earlier builds made this foreign key ON DELETE CASCADE; swap it for RESTRICT once.
+DO $$ DECLARE r record; BEGIN
+  FOR r IN SELECT conname FROM pg_constraint
+            WHERE conrelid = 'media_assets'::regclass AND contype = 'f'
+              AND confrelid = 'event_groups'::regclass AND confdeltype <> 'r' LOOP
+    EXECUTE format('ALTER TABLE media_assets DROP CONSTRAINT %I', r.conname);
+  END LOOP;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'media_assets'::regclass AND contype = 'f'
+                    AND confrelid = 'event_groups'::regclass) THEN
+    ALTER TABLE media_assets ADD CONSTRAINT media_assets_group_id_fkey
+      FOREIGN KEY (group_id) REFERENCES event_groups(id) ON DELETE RESTRICT;
+  END IF;
+END $$;
 ALTER TABLE media_assets ADD COLUMN IF NOT EXISTS date_tweak boolean NOT NULL DEFAULT false;
 ALTER TABLE media_assets DROP CONSTRAINT IF EXISTS media_assets_owner_chk;
 DO $$ BEGIN

@@ -12,7 +12,7 @@ import { applyChecklist, listRules } from "./checklist-repo";
 import { createEvent } from "./repo";
 import { Cluster, clusterCopies, mergeDuplicates, mergeSeriesInto, sameEvent } from "./breeze-dedupe";
 import { DONE_MEDIA, Result } from "./rules";
-import { autoGroup, refreshGroupDueDates } from "./groups";
+import { autoGroup, joinGroup, refreshGroupDueDates } from "./groups";
 
 type Db = Pool | PoolClient;
 const fail = (error: string): { ok: false; error: string } => ({ ok: false, error });
@@ -99,16 +99,26 @@ export async function syncBreeze(pool: Pool, today: string, fetchFn: FetchFn = f
     // Two runs at once (timer and "Sync now") would otherwise both create the same event.
     await c.query("SELECT pg_advisory_xact_lock(hashtext('breeze_sync'))");
     // Duplicates made before copies were merged go first, so the clusters below find one event.
-    const merged = await mergeDuplicates(c, rules, cals);
+    const merged = await mergeDuplicates(c, rules, cals, today);
     const run: Run = { c, rules, owner, tally };
     for (const cluster of clusters) await syncCluster(run, cluster);
     // After the clusters, so new dates are in place; a group's next date may have moved, so its graphics follow.
-    const grouped = await autoGroup(c, today);
-    await refreshGroupDueDates(c, null, today);
+    // A grouping error only skips grouping this run: the events above are still saved.
+    let grouped = 0;
+    await c.query("SAVEPOINT grouping");
+    try {
+      grouped = (await autoGroup(c, today)).joined;
+      await refreshGroupDueDates(c, null, today);
+      await c.query("RELEASE SAVEPOINT grouping");
+    } catch (e) {
+      await c.query("ROLLBACK TO SAVEPOINT grouping");
+      grouped = 0;
+      console.warn("[breeze-sync] grouping skipped:", (e as Error).message);
+    }
     await c.query("COMMIT");
     saved = true;
     report.merged = merged;
-    report.grouped = grouped.joined;
+    report.grouped = grouped;
   } catch (e) {
     await c.query("ROLLBACK").catch(() => undefined);
     console.warn("[breeze-sync] not saved:", (e as Error).message);
@@ -435,13 +445,18 @@ export async function listSeries(db: Db): Promise<Array<{
   }));
 }
 
-/** "Apply rules again" for an event with no checklist yet; never over an existing one. */
-export async function applyRulesToEvent(db: Db, eventId: string): Promise<Result<{ posts: number; graphics: number }>> {
+/**
+ * "Apply rules again" for an event with no checklist yet; never over an existing one.
+ * A grouped event's new graphics go to its group as joining would (`today` says which dates are coming).
+ */
+export async function applyRulesToEvent(db: Db, eventId: string, today: string): Promise<Result<{ posts: number; graphics: number }>> {
   const owned = db instanceof Pool ? await db.connect() : null;
   const c = owned ?? (db as PoolClient);
   try {
     if (owned) await c.query("BEGIN");
-    const r = await applyRulesIn(c, eventId);
+    // A grouped event's graphics move to its group: take turns with the sync, as other group actions do.
+    await c.query("SELECT pg_advisory_xact_lock(hashtext('breeze_sync'))");
+    const r = await applyRulesIn(c, eventId, today);
     if (owned) await c.query(r.ok ? "COMMIT" : "ROLLBACK");
     return r;
   } catch (e) {
@@ -461,7 +476,7 @@ export async function eventCalendarIds(db: Db, eventId: string): Promise<string[
   return ids.sort((a, b) => (rank(a) - rank(b)) || (a < b ? -1 : a > b ? 1 : 0));
 }
 
-async function applyRulesIn(c: PoolClient, eventId: string): Promise<Result<{ posts: number; graphics: number }>> {
+async function applyRulesIn(c: PoolClient, eventId: string, today: string): Promise<Result<{ posts: number; graphics: number }>> {
   // The row lock makes a double click wait, then see the first click's checklist.
   const ev = (await c.query("SELECT * FROM events WHERE id = $1 FOR UPDATE", [eventId])).rows[0];
   if (!ev) return fail("Event not found.");
@@ -475,5 +490,7 @@ async function applyRulesIn(c: PoolClient, eventId: string): Promise<Result<{ po
   if (!items.length) return fail("No checklist rule matches this event.");
   const counts = await applyChecklist(c, eventId, items, { name: ev.name, date, ownerEmail: ev.owner_email }, "Checklist rules");
   await c.query("UPDATE events SET anchor_date = COALESCE(anchor_date, $2::date) WHERE id = $1", [eventId, date]);
+  // In a group: the new graphics go to the group (or become date tasks), as when it joined.
+  if (ev.group_id) await joinGroup(c, ev.group_id, eventId, ev.group_source ?? "name", today);
   return { ok: true, value: counts };
 }

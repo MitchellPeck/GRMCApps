@@ -683,7 +683,7 @@ function renderEvents(main) {
               + '<span class="pl-ev-name">'+esc(e.name)+(e.archived ? ' <span class="muted">(archived)</span>' : '')+'</span>'
               + '<span class="muted">'+esc(rangeLabel(e.startDate, e.endDate))+'</span>'+eventBadges(e)
               + '<span class="pl-count">'+(e.itemCount || 0)+' post'+(e.itemCount === 1 ? '' : 's')+'</span></a>'
-              + (e.groupId ? '<a class="pl-grouptag" href="#group/'+encodeURIComponent(e.groupId)+'" title="Open the group">'+esc(e.groupName)+'</a>' : '')+'</li>';
+              + (e.groupId ? '<a class="pl-grouptag" href="#group/'+encodeURIComponent(e.groupId)+'" title="Open the group “'+esc(e.groupName)+'”">'+esc(e.groupName)+'</a>' : '')+'</li>';
           }).join('')+'</ul>' : '<p class="empty">None yet.</p>')
         + '</section>';
     };
@@ -757,7 +757,8 @@ function renderEvent(main, id) {
       + '<button class="btn-sm" type="button" data-act="archive-event" data-id="'+esc(e.id)+'" data-archived="'+(e.archived ? '1' : '')+'">'+(e.archived ? 'Restore' : 'Archive')+'</button>'
       + (e.groupId ? '<button class="btn-sm" type="button" data-act="take-out" data-id="'+esc(e.id)+'">Take out of group</button>'
                    : '<button class="btn-sm" type="button" data-act="add-to-group" data-id="'+esc(e.id)+'">Add to a group</button>')
-      + (!d.items.length && !graphics.length ? '<button class="btn-sm" type="button" data-act="apply-rules" data-id="'+esc(e.id)+'">Apply checklist rules</button>' : '')
+      // A grouped event whose group has a graphic already has something planned.
+      + (!d.items.length && !graphics.length && !groupGraphics.length ? '<button class="btn-sm" type="button" data-act="apply-rules" data-id="'+esc(e.id)+'">Apply checklist rules</button>' : '')
       + '<button class="btn-sm btn-sm-gold" type="button" data-act="new-post" data-event="'+esc(e.id)+'">New post for this event</button></div></section>'
       + '<div id="pl-event-form"></div>'
       + '<div class="pl-stats"><span><strong>'+live.length+'</strong> posts</span><span><strong>'+done+' of '+postMedia.length+'</strong> media collected</span>'
@@ -854,14 +855,25 @@ function renderGroup(main, id) {
     var g = d.group;
     S.eventGraphics = {};
     d.media.forEach(function(m){ S.eventGraphics[m.id] = m; });
+    // The group's own name is shown as its name; the list below is its other names.
+    var mainKey = String(g.name || '').trim().replace(/\s+/g, ' ').toLowerCase();
+    var mainJoins = g.names.indexOf(mainKey) >= 0;
+    var others = g.names.filter(function(n){ return n !== mainKey; });
     var html = '<p class="pl-back"><a href="#events">Events</a></p>'
       + '<section class="card"><form class="pl-form pl-groupname" data-form="group-name" data-id="'+esc(g.id)+'">'
       + '<h3 class="ct">Group</h3><div class="field"><label for="gp-name">Name</label>'
       + '<div class="pl-inlineform"><input id="gp-name" type="text" name="name" required value="'+esc(g.name)+'">'
       + '<button class="btn-sm btn-sm-gold" type="submit">Save name</button></div></div></form>'
+      + (mainJoins
+          ? '<p class="hint pl-under">New Breeze events named “'+esc(g.name)+'” join this group. '
+            + '<button class="pl-link" type="button" data-act="group-name-remove" data-id="'+esc(g.id)+'" data-key="'+esc(mainKey)+'">Stop that</button></p>'
+          : '<p class="hint pl-under">New Breeze events named “'+esc(g.name)+'” don’t join this group on their own.</p>')
       + '<p class="lbl">Also called</p>'
-      + '<p>'+(g.names.length ? g.names.map(function(n){ return '<span class="pl-nametag">'+esc(n)+'</span>'; }).join(' ') : '<span class="muted">No other names.</span>')+'</p>'
-      + '<p class="hint pl-under">An event with any of these names joins this group when it syncs from Breeze.</p>'
+      + '<p>'+(others.length ? others.map(function(n){
+          return '<span class="pl-nametag">'+esc(n)+' <button class="pl-nameremove" type="button" data-act="group-name-remove" data-id="'+esc(g.id)+'" data-key="'+esc(n)+'"'
+            + ' aria-label="Remove the name '+esc(n)+'" title="Remove this name">×</button></span>';
+        }).join(' ') : '<span class="muted">No other names.</span>')+'</p>'
+      + '<p class="hint pl-under">A Breeze event with any of these names joins this group when it syncs. Remove a name to stop that; events already in the group stay.</p>'
       + '<form class="pl-madd pl-nameadd" data-form="group-name-add" data-id="'+esc(g.id)+'"><input type="text" name="name" placeholder="Another name for this group" aria-label="Another name for this group">'
       + '<button class="btn-sm" type="submit">Add name</button></form></section>';
     html += '<section class="card"><h3 class="ct">Dates</h3>'
@@ -1042,7 +1054,7 @@ function readDraftingForm(form) {
 // One editor, the same wherever it's opened and whether or not the post has
 // been saved yet. Before the first save, media lives only here (drawer.media)
 // and is created along with the post.
-var drawer = { id: null, item: null, media: [], groupMedia: [], source: null, recurrence: null, opener: null, capTab: '', sourceRef: null };
+var drawer = { id: null, item: null, media: [], groupMedia: [], group: null, source: null, recurrence: null, opener: null, capTab: '', sourceRef: null };
 var tmpSeq = 0;
 
 function openDrawer(html) {
@@ -1065,7 +1077,7 @@ function closeDrawer() {
 }
 
 function newPost(defaults) {
-  drawer.id = null; drawer.item = null; drawer.media = []; drawer.groupMedia = []; drawer.source = null; drawer.recurrence = null; drawer.capTab = '';
+  drawer.id = null; drawer.item = null; drawer.media = []; drawer.groupMedia = []; drawer.group = null; drawer.source = null; drawer.recurrence = null; drawer.capTab = '';
   drawer.sourceRef = null;
   // Only the calendar is filtered, so only a post started there takes its filters.
   var f = route().view === 'calendar' ? S.filters : {};
@@ -1083,7 +1095,7 @@ function openPost(id) {
   openDrawer('<div class="pl-drawer-body"><p class="empty">Loading…</p></div>');
   api('GET', '/api/pipeline/content/' + encodeURIComponent(id)).then(function(d){
     if (drawer.id !== id) return;
-    drawer.item = d.item; drawer.media = d.media; drawer.groupMedia = d.groupMedia || []; drawer.source = d.source; drawer.recurrence = d.recurrence;
+    drawer.item = d.item; drawer.media = d.media; drawer.groupMedia = d.groupMedia || []; drawer.group = d.group || null; drawer.source = d.source; drawer.recurrence = d.recurrence;
     drawer.sourceRef = d.item.sourceRef || null;
     $('pl-drawer').innerHTML = editorHtml(d.item);
     loadSourcePanel();
@@ -1306,13 +1318,14 @@ function mediaSectionHtml(item) {
 }
 
 // The group's graphics, after the post's own media. They belong to the group, so they open its page.
+// Where this date's "update the date" task has a file, the server lists it in place of the group's graphic.
 function groupMediaHtml() {
-  var list = drawer.groupMedia || [];
-  if (!list.length) return '';
+  var list = drawer.groupMedia || [], grp = drawer.group;
+  if (!list.length || !grp) return '';
   return '<section class="pl-checklist" aria-label="From the group"><div class="pl-drawer-head"><h3>From the group</h3>'
-    + '<span class="pl-prog"><a href="#group/'+encodeURIComponent(list[0].groupId)+'">'+esc(list[0].groupName)+'</a></span></div>'
+    + '<span class="pl-prog"><a href="#group/'+encodeURIComponent(grp.id)+'">'+esc(grp.name)+'</a></span></div>'
     + list.map(function(x){
-      return '<p>'+esc(x.description)+' '+(x.gatherDate ? '<span class="muted">due '+esc(shortDate(x.gatherDate))+'</span> ' : '')+statusBadge(x.status, 'media')
+      return '<p>'+esc(x.dateTweak ? graphicLabel(x.graphicType)+' with this date' : x.description)+' '+(x.gatherDate ? '<span class="muted">due '+esc(shortDate(x.gatherDate))+'</span> ' : '')+statusBadge(x.status, 'media')
         + (hasFile(x) ? ' <span class="muted">sends with this post if it has no file of its own</span>' : '')+'</p>';
     }).join('') + '</section>';
 }
@@ -1373,7 +1386,7 @@ function redrawMedia() {
 function reloadDrawer() {
   if (!drawer.id) { redrawMedia(); return Promise.resolve(); }
   return api('GET', '/api/pipeline/content/' + encodeURIComponent(drawer.id)).then(function(d){
-    drawer.item = d.item; drawer.media = d.media; drawer.groupMedia = d.groupMedia || [];
+    drawer.item = d.item; drawer.media = d.media; drawer.groupMedia = d.groupMedia || []; drawer.group = d.group || null;
     // Keep unsaved edits in the post form; only the media section is redrawn.
     redrawMedia();
   });
@@ -2962,8 +2975,12 @@ document.addEventListener('click', function(e){
       changeRuleItems(el.closest('form'), function(items){ return removeRuleItem(items, ri); });
       break;
     case 'add-to-group': openAddToGroup(el.getAttribute('data-id')); break;
+    case 'group-name-remove':
+      if (!confirm('Stop Breeze events named “' + el.getAttribute('data-key') + '” joining this group? Events already in it stay.')) return;
+      groupApi('DELETE', '/api/pipeline/groups/' + encodeURIComponent(el.getAttribute('data-id')) + '/names/' + encodeURIComponent(el.getAttribute('data-key')), undefined, 'Name removed.');
+      break;
     case 'take-out':
-      if (!confirm('Take this event out of its group? It keeps its own posts, and stops using the group’s graphics and details.')) return;
+      if (!confirm('Take this event out of its group? It keeps its own posts, and stops using the group’s graphics and details. If no other event in the group has its name, new events with that name stop joining too.')) return;
       groupApi('DELETE', '/api/pipeline/events/' + encodeURIComponent(el.getAttribute('data-id')) + '/group', undefined, 'Taken out of the group.');
       break;
     case 'keep-event':
