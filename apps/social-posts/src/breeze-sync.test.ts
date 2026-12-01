@@ -7,6 +7,7 @@ import { resolveChecklist } from "./pipeline/checklist";
 import { applyChecklist, createRule, listRules } from "./pipeline/checklist-repo";
 import { applyRulesToEvent, listSeries, setSeriesMode, syncBreeze } from "./pipeline/breeze-sync";
 import { getSetting, getSettingsView, setSetting } from "./settings";
+import { addToGroup, takeOutOfGroup } from "./pipeline/groups";
 
 const pool = new Pool({ connectionString: process.env.TEST_DATABASE_URL });
 const TODAY = "2026-12-01";
@@ -890,4 +891,109 @@ test("a flagged merged event clears when either copy returns", async () => {
   const r = await sync();
   assert.equal(r.cleared, 1);
   assert.equal(await flaggedCount(), 0);
+});
+
+// ── Automatic grouping ───────────────────────────────────────────────────────
+
+const MB = "Men's Breakfast";
+const groupMedia = async () => (await pool.query("SELECT * FROM media_assets WHERE group_id IS NOT NULL")).rows;
+const eventMedia = async () => (await pool.query("SELECT * FROM media_assets WHERE event_id IS NOT NULL")).rows;
+/** One-off Breeze events with the same name, each its own series. */
+const breakfasts = (dates: string[]) => dates.map((d) => inst("mb" + d, "mbs" + d, MB, d));
+
+test("same-name events on different dates form one group with one graphic", async () => {
+  await calRule([graphic()]);
+  feed["10"] = breakfasts(["2026-12-05", "2027-01-09", "2027-02-13"]);
+  const r = await sync();
+  assert.equal(r.grouped, 3);
+  const evs = await events();
+  assert.equal(evs.length, 3);
+  assert.ok(evs[0].group_id);
+  assert.ok(evs.every((e) => e.group_id === evs[0].group_id && e.group_source === "name"));
+  assert.equal((await groupMedia()).length, 1);
+  assert.equal((await eventMedia()).length, 0);
+  assert.equal(await count("event_groups"), 1);
+  const again = await sync();
+  assert.equal(again.grouped, 0);
+});
+
+test("a new date joins the existing group with no new graphic", async () => {
+  await calRule([graphic()]);
+  feed["10"] = breakfasts(["2026-12-05", "2027-01-09", "2027-02-13"]);
+  await sync();
+  feed["10"] = breakfasts(["2027-01-09", "2027-02-13", "2027-03-12"]);
+  const r = await sync("2026-12-20");
+  assert.equal(r.grouped, 1);
+  const evs = await events();
+  assert.equal(evs.length, 4);
+  assert.ok(evs.every((e) => e.group_id && e.group_id === evs[0].group_id));
+  assert.equal((await groupMedia()).length, 1);
+  assert.equal((await eventMedia()).length, 0);
+  assert.equal(await count("event_groups"), 1);
+});
+
+test("a past and an upcoming date group; the graphic is due before the upcoming one", async () => {
+  await calRule([graphic()]);
+  feed["10"] = breakfasts(["2026-11-07"]);
+  await sync("2026-11-01");
+  assert.equal((await events())[0].group_id, null);
+  feed["10"] = breakfasts(["2026-12-12"]);
+  const r = await sync();
+  assert.equal(r.grouped, 2);
+  const evs = await events();
+  assert.ok(evs[0].group_id && evs[0].group_id === evs[1].group_id);
+  const gm = await groupMedia();
+  assert.equal(gm.length, 1);
+  assert.equal(gm[0].gather_date, "2026-12-02");
+});
+
+test("an event taken out stays out after sync", async () => {
+  await calRule([graphic()]);
+  feed["10"] = breakfasts(["2026-12-05", "2027-01-09", "2027-02-13"]);
+  await sync();
+  const [first] = await events();
+  assert.ok((await takeOutOfGroup(pool, first.id)).ok);
+  const r = await sync();
+  assert.equal(r.grouped, 0);
+  const again = (await events("id = $1", [first.id]))[0];
+  assert.equal(again.group_id, null);
+  assert.equal(again.group_excluded, true);
+});
+
+test("a series-mode Breeze event is never grouped", async () => {
+  await calRule([graphic()]);
+  feed["10"] = [...weekly("s1", MB), inst("one", "s2", MB, "2027-01-09")];
+  const r = await sync();
+  const [seriesEv] = await events("breeze_instance_id IS NULL");
+  assert.ok(seriesEv);
+  assert.equal(seriesEv.group_id, null);
+  assert.equal(r.grouped, 0);
+  assert.equal(await count("event_groups"), 0);
+});
+
+test("hand grouping counts as touched for the dedupe merge", async () => {
+  const { older, newer } = await duplicatePair();
+  const g = await addToGroup(pool, newer, { newName: "Christmas Eve" }, TODAY);
+  assert.ok(g.ok, g.ok ? "" : g.error);
+  const r = await sync();
+  assert.equal(r.merged, 0);
+  const ids = (await events()).map((e) => e.id).sort();
+  assert.deepEqual(ids, [older, newer].sort());
+  assert.equal((await events("id = $1", [newer]))[0].group_source, "hand");
+});
+
+test("dedupe runs before grouping", async () => {
+  await calRule([graphic()], "10");
+  await calRule([graphic()], "20");
+  await legacy("s1", "i1", "10", MB, "2026-12-05", 20);
+  await legacy("s2", "i2", "20", MB, "2026-12-05", 10);
+  feed["10"] = [inst("i1", "s1", MB, "2026-12-05", "10"), inst("i3", "s3", MB, "2027-01-09", "10")];
+  feed["20"] = [inst("i2", "s2", MB, "2026-12-05", "20")];
+  const r = await sync();
+  assert.equal(r.merged, 1);
+  const evs = await events();
+  assert.equal(evs.length, 2);
+  assert.ok(evs[0].group_id && evs[0].group_id === evs[1].group_id);
+  assert.equal(await count("event_groups"), 1);
+  assert.equal(r.grouped, 2);
 });

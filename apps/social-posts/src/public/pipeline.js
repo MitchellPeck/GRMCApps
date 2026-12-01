@@ -2316,8 +2316,9 @@ function syncLine(r) {
   if (failed.length && failed.length >= r.calendars) return 'Breeze couldn’t be read.';
   // Merges are their own sentence: they removed events, which the user should hear about plainly.
   var merged = r.merged ? ' Merged ' + r.merged + ' duplicate event' + (r.merged === 1 ? '' : 's') + '.' : '';
-  if (parts.length) return parts.join(', ') + '.' + merged;
-  if (merged) return merged.slice(1);
+  var grouped = r.grouped ? ' Grouped ' + r.grouped + ' event' + (r.grouped === 1 ? '' : 's') + '.' : '';
+  if (parts.length) return parts.join(', ') + '.' + merged + grouped;
+  if (merged || grouped) return (merged + grouped).slice(1);
   return failed.length ? 'Nothing changed in the calendars Breeze answered for.' : 'Everything was already up to date.';
 }
 // A calendar Breeze didn't answer for: its events were left alone, and this must never read as a clean sync.

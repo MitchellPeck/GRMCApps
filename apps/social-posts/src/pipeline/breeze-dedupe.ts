@@ -110,7 +110,7 @@ export async function mergeSeriesInto(c: PoolClient, target: string, seriesIds: 
 // "needed"; any other status, or no date, means someone changed it.
 const TOUCHED = `
   e.notes <> '' OR e.image_url <> '' OR e.breeze_kept OR e.review_note <> '' OR e.end_date IS NOT NULL
-  OR e.series_id IS NOT NULL OR e.drafting <> '{}'::jsonb
+  OR e.series_id IS NOT NULL OR e.drafting <> '{}'::jsonb OR e.group_source = 'hand' OR e.group_excluded
   OR EXISTS (SELECT 1 FROM recurrences r WHERE r.event_id = e.id)
   OR EXISTS (SELECT 1 FROM gn_pieces g WHERE g.event_id = e.id)
   OR EXISTS (SELECT 1 FROM content_items ci WHERE ci.event_id = e.id AND (

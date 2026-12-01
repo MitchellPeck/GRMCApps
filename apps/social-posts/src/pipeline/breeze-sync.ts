@@ -12,6 +12,7 @@ import { applyChecklist, listRules } from "./checklist-repo";
 import { createEvent } from "./repo";
 import { Cluster, clusterCopies, mergeDuplicates, mergeSeriesInto, sameEvent } from "./breeze-dedupe";
 import { DONE_MEDIA, Result } from "./rules";
+import { autoGroup, refreshGroupDueDates } from "./groups";
 
 type Db = Pool | PoolClient;
 const fail = (error: string): { ok: false; error: string } => ({ ok: false, error });
@@ -23,6 +24,8 @@ const DONE_POSTS = ["scheduled", "published", "cancelled"];
 export interface SyncReport {
   calendars: number; created: number; updated: number; shifted: number;
   flaggedMissing: number; cleared: number; becameSeries: number; merged: number;
+  /** Events that joined a group this run. */
+  grouped: number;
   failedCalendars: string[]; skipped?: "not-connected" | "no-calendars";
 }
 type Tally = Pick<SyncReport, "created" | "updated" | "shifted" | "becameSeries">;
@@ -61,7 +64,7 @@ interface Copy { seriesId: string; instanceId: string | null; calendarId: string
 
 export async function syncBreeze(pool: Pool, today: string, fetchFn: FetchFn = fetch): Promise<SyncReport> {
   const report: SyncReport = {
-    calendars: 0, created: 0, updated: 0, shifted: 0, flaggedMissing: 0, cleared: 0, becameSeries: 0, merged: 0, failedCalendars: [],
+    calendars: 0, created: 0, updated: 0, shifted: 0, flaggedMissing: 0, cleared: 0, becameSeries: 0, merged: 0, grouped: 0, failedCalendars: [],
   };
   const cfg = await loadBreezeConfig(pool);
   if (!cfg) return { ...report, skipped: "not-connected" };
@@ -99,9 +102,13 @@ export async function syncBreeze(pool: Pool, today: string, fetchFn: FetchFn = f
     const merged = await mergeDuplicates(c, rules, cals);
     const run: Run = { c, rules, owner, tally };
     for (const cluster of clusters) await syncCluster(run, cluster);
+    // After the clusters, so new dates are in place; a group's next date may have moved, so its graphics follow.
+    const grouped = await autoGroup(c, today);
+    await refreshGroupDueDates(c, null, today);
     await c.query("COMMIT");
     saved = true;
     report.merged = merged;
+    report.grouped = grouped.joined;
   } catch (e) {
     await c.query("ROLLBACK").catch(() => undefined);
     console.warn("[breeze-sync] not saved:", (e as Error).message);

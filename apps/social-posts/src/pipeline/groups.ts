@@ -122,6 +122,13 @@ export async function createGroupMedia(db: Db, groupId: string, input: MediaInpu
 
 // ── Joining, leaving, and the "update the date" switch ─────────────────────
 
+/**
+ * Hand actions take the Breeze sync's lock first. The sync joins many events in
+ * one transaction (event → group → media), so without this a hand action locking
+ * the same rows in another order could deadlock with it; with it they take turns.
+ */
+const SYNC_LOCK = "SELECT pg_advisory_xact_lock(hashtext('breeze_sync'))";
+
 export const DATE_TWEAK_DESCRIPTION = "Update the date on the graphic";
 
 /**
@@ -200,6 +207,7 @@ export async function addToGroup(
   const c = await db.connect();
   try {
     await c.query("BEGIN");
+    await c.query(SYNC_LOCK);
     const ev = (await c.query("SELECT id, name FROM events WHERE id = $1 FOR UPDATE", [eventId])).rows[0];
     if (!ev) { await c.query("ROLLBACK"); return fail("Event not found."); }
     const refuse = async (error: string) => { await c.query("ROLLBACK"); return fail(error); };
@@ -235,9 +243,21 @@ export async function addToGroup(
 
 /** Out for good: the sync never puts it back. Nothing is moved or recreated. */
 export async function takeOutOfGroup(db: Db, eventId: string): Promise<Result<true>> {
-  const r = await db.query(
-    "UPDATE events SET group_id = NULL, group_source = NULL, group_excluded = true WHERE id = $1", [eventId]);
-  return r.rowCount ? { ok: true, value: true } : fail("Event not found.");
+  const owned = db instanceof Pool ? await db.connect() : null;
+  const c = owned ?? (db as PoolClient);
+  try {
+    if (owned) await c.query("BEGIN");
+    await c.query(SYNC_LOCK);
+    const r = await c.query(
+      "UPDATE events SET group_id = NULL, group_source = NULL, group_excluded = true WHERE id = $1", [eventId]);
+    if (owned) await c.query("COMMIT");
+    return r.rowCount ? { ok: true, value: true } : fail("Event not found.");
+  } catch (e) {
+    if (owned) await c.query("ROLLBACK").catch(() => undefined);
+    throw e;
+  } finally {
+    owned?.release();
+  }
 }
 
 /**
@@ -248,6 +268,7 @@ export async function setDateTweak(db: Pool, groupId: string, on: boolean, today
   const c = await db.connect();
   try {
     await c.query("BEGIN");
+    await c.query(SYNC_LOCK);
     await c.query("SELECT 1 FROM events WHERE group_id = $1 ORDER BY id FOR UPDATE", [groupId]);
     const g = await c.query("UPDATE event_groups SET date_tweak = $2 WHERE id = $1", [groupId, on]);
     if (!g.rowCount) { await c.query("ROLLBACK"); return fail("Group not found."); }
@@ -290,6 +311,45 @@ export async function setDateTweak(db: Pool, groupId: string, on: boolean, today
   } finally {
     c.release();
   }
+}
+
+/**
+ * The sync's grouping, inside its save transaction. A Breeze event whose name a
+ * group answers to joins it; other same-name events seen on two or more dates
+ * start a group named after the oldest of them. Never touches an event already
+ * in a group (so a hand choice stands), one taken out, or a series event.
+ */
+export async function autoGroup(c: PoolClient, today: string): Promise<{ joined: number; created: number }> {
+  const candidates: Array<{ id: string; name: string; start_date: string | null; created_at: Date }> = (await c.query(
+    `SELECT e.id, e.name, e.start_date, e.created_at FROM events e
+      WHERE NOT e.archived AND e.group_id IS NULL AND NOT e.group_excluded AND e.source = 'breeze'
+        AND NOT EXISTS (SELECT 1 FROM breeze_links l WHERE l.event_id = e.id AND l.breeze_instance_id IS NULL)
+      ORDER BY e.start_date NULLS LAST, e.created_at, e.id`)).rows;
+  let joined = 0, created = 0;
+  const buckets = new Map<string, typeof candidates>();
+  for (const e of candidates) {
+    const groupId = await groupForName(c, e.name);
+    if (groupId) {
+      await joinGroup(c, groupId, e.id, "name", today);
+      joined++;
+      continue;
+    }
+    const key = matchKey(e.name);
+    if (!key) continue;
+    buckets.set(key, [...(buckets.get(key) ?? []), e]);
+  }
+  for (const bucket of buckets.values()) {
+    const dates = new Set(bucket.map((e) => e.start_date).filter((d) => d !== null));
+    if (bucket.length < 2 || dates.size < 2) continue;
+    const oldest = bucket.reduce((a, b) => (+b.created_at < +a.created_at ? b : a));
+    const group = await createGroup(c, oldest.name);
+    created++;
+    for (const e of bucket) {
+      await joinGroup(c, group.id, e.id, "name", today);
+      joined++;
+    }
+  }
+  return { joined, created };
 }
 
 /**
