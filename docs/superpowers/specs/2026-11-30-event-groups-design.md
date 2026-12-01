@@ -70,3 +70,6 @@ The user's live data already holds such events with per-date graphic tasks. When
 
 - Back up the host DB first: schema change, and the first sync after deploy forms groups and removes untouched per-date graphic tasks.
 - After the first sync, look through the new groups; take out any event that was grouped by name but isn't really the same thing.
+- The Sync now message now says how many events it grouped ("Grouped N events."), so a first sync that reports a number is expected.
+- Taking an event out of a group does not bring back the graphic task it gave up when it joined. If the event still needs its own graphic, add one on the event page.
+- Hand actions (add to a group, take out of a group, the update-the-date switch) wait briefly if a Breeze sync is running, then go through.
