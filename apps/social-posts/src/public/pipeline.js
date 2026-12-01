@@ -680,10 +680,10 @@ function renderEvents(main) {
       return '<section class="card"><h3 class="ct">'+title+'</h3>'+(hint ? '<p class="hint pl-under">'+hint+'</p>' : '')
         + (rows.length ? '<ul class="pl-events">'+rows.map(function(e){
             return '<li><a href="#event/'+encodeURIComponent(e.id)+'"><span class="pl-swatch" style="background:'+esc(e.color)+'"></span>'
-              + '<span class="pl-ev-name">'+esc(e.name)+(e.archived ? ' <span class="muted">(archived)</span>' : '')
-              + (e.groupId ? ' <span class="pl-grouptag" role="link" tabindex="0" data-act="goto-group" data-group="'+esc(e.groupId)+'" title="Open the group">'+esc(e.groupName)+'</span>' : '')+'</span>'
+              + '<span class="pl-ev-name">'+esc(e.name)+(e.archived ? ' <span class="muted">(archived)</span>' : '')+'</span>'
               + '<span class="muted">'+esc(rangeLabel(e.startDate, e.endDate))+'</span>'+eventBadges(e)
-              + '<span class="pl-count">'+(e.itemCount || 0)+' post'+(e.itemCount === 1 ? '' : 's')+'</span></a></li>';
+              + '<span class="pl-count">'+(e.itemCount || 0)+' post'+(e.itemCount === 1 ? '' : 's')+'</span></a>'
+              + (e.groupId ? '<a class="pl-grouptag" href="#group/'+encodeURIComponent(e.groupId)+'" title="Open the group">'+esc(e.groupName)+'</a>' : '')+'</li>';
           }).join('')+'</ul>' : '<p class="empty">None yet.</p>')
         + '</section>';
     };
@@ -3048,7 +3048,13 @@ document.addEventListener('submit', function(e){
   if (kind === 'content') return saveContent(form);
   if (kind === 'media') return addMedia(form);
   if (kind === 'event-graphic' || kind === 'group-graphic') return addEventGraphic(form);
-  if (kind === 'group-name') return groupApi('PATCH', '/api/pipeline/groups/' + encodeURIComponent(form.getAttribute('data-id')), { name: String(new FormData(form).get('name')).trim() }, 'Name saved.');
+  if (kind === 'group-name') {
+    // Keep what's typed in the details box while the page redraws.
+    var typed = document.getElementById('gp-details');
+    var keep = typed ? typed.value : null;
+    return groupApi('PATCH', '/api/pipeline/groups/' + encodeURIComponent(form.getAttribute('data-id')), { name: String(new FormData(form).get('name')).trim() }, 'Name saved.')
+      .then(function(){ var t = document.getElementById('gp-details'); if (t && keep !== null) t.value = keep; });
+  }
   if (kind === 'group-details') return groupApi('PATCH', '/api/pipeline/groups/' + encodeURIComponent(form.getAttribute('data-id')), { details: new FormData(form).get('details') }, 'Details saved.');
   if (kind === 'group-name-add') {
     var gn = String(new FormData(form).get('name') || '').trim();

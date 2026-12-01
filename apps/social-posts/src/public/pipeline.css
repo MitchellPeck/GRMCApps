@@ -525,5 +525,7 @@ header a.btn-hdr{text-decoration:none}
 .pl-inlineform input{flex:1}
 .pl-nameadd{grid-template-columns:1fr auto}
 .pl-tweak{margin-top:14px}
-.pl-events li:has(> .btn-sm){display:flex;align-items:center;gap:8px}
-.pl-events li:has(> .btn-sm) a{flex:1}
+.pl-events li:has(> .btn-sm),.pl-events li:has(> .pl-grouptag){display:flex;align-items:center;gap:8px;border-bottom:1px solid var(--rule)}
+.pl-events li:has(> .btn-sm) a:first-child,.pl-events li:has(> .pl-grouptag) a:first-child{flex:1;border-bottom:none}
+.pl-events li:last-child:has(> .btn-sm),.pl-events li:last-child:has(> .pl-grouptag){border-bottom:none}
+.pl-grouptag{text-decoration:none}
