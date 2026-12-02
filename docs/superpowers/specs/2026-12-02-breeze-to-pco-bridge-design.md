@@ -261,3 +261,193 @@ Monday/Thursday email pattern later.)
 New app: new database (`db/init/01-databases.sh`), app registry row, compose
 service + Traefik labels, `.env` entries for the DB user/password/name on the
 host. No changes to existing apps' data.
+
+---
+
+# Part 2 — People sync
+
+Added 2026-12-02, approved by the user in conversation; builder check done.
+
+## Why
+
+Same transition: Breeze stays where people data is entered; PCO must keep
+up so things built on PCO see current people. The last PCO People CSV import
+was about two months ago, so PCO is already stale.
+
+## What the user decided
+
+- Sync **people, profile fields, and membership status** from Breeze to PCO.
+- **Breeze always wins.** There's barely any editing in PCO and the user is
+  not worried about losing PCO-side edits to mapped fields.
+- **Attendance is out of scope.** (PCO has no writable attendance API: staff,
+  github.com/planningcenter/developers/issues/817; Check-Ins help says
+  attendance can't be imported.)
+- Approach below approved as proposed.
+
+## Goals
+
+- PCO stays within ~15 minutes of Breeze for mapped people data.
+- The first run links Breeze people to the PCO people from the earlier import
+  without creating duplicates.
+- The user controls which Breeze fields go to which PCO fields, and which
+  Breeze status maps to which PCO membership type.
+
+## Non-goals
+
+- PCO → Breeze, attendance, giving, groups, tags/lists.
+- Deleting anyone in PCO.
+
+## Anti-goals
+
+- **Duplicate people in PCO** (a wrong match or a missed match on the first
+  run). Unclear matches are never guessed.
+- **Mass damage from a bad mapping or a bad Breeze read.** Large or unusual
+  change sets stop for approval; an incomplete Breeze read writes nothing.
+
+## Approaches considered
+
+1. **Poll Breeze, diff, push changes through PCO's People API (chosen).**
+   Automatic, writes only what changed.
+2. Re-running PCO's CSV import periodically — manual, creates duplicates,
+   can't update cleanly. Rejected.
+3. A third-party connector — PCO has no Breeze connector. Rejected.
+
+## How it works
+
+Lives in the same `apps/pco-bridge` app, as a **People** section with its own
+tables. Uses the same Breeze key; the PCO token must have People write access
+(Part 1 only reads, Part 2 writes People).
+
+### A run
+
+- Every 15 minutes, plus "Sync now". Only one run at a time.
+- Reads **all** people from Breeze (paged; Breeze has no "changed since"
+  filter; ~20 requests/minute limit — the builder sizes paging to fit).
+- For each linked person, compares the mapped values with the **last values
+  sent** (stored per person) and writes only the differences to PCO.
+- PCO limit is ~100 requests / 20 s per user and can tighten dynamically; the
+  client honours `Retry-After` / 429 and spreads writes. A run that can't
+  finish resumes on the next run; it never re-sends what already succeeded.
+- If any Breeze page fails, returns an unexpected shape, or the total looks
+  truncated, the run writes nothing and shows the error.
+
+### First run: matching
+
+- **The user confirmed the earlier CSV import carried each person's Breeze
+  ID into PCO.** The builder must find which field holds it (`remote_id` or a
+  custom field) and match on it first: Breeze id = PCO's stored id → linked.
+  Only people left over are matched by name + (email or phone). Exactly one clear match → linked. Anything else (two candidates,
+  name only, email only, a person on only one side) → **Needs a look**, with
+  both records side by side and "Same person" / "Create new in PCO" /
+  "Skip" buttons.
+- **Nothing is written to PCO until the user has reviewed the first match
+  list and pressed "Start syncing".**
+- After that, a Breeze person with no link is created in PCO (unless it
+  clearly matches an unlinked PCO person, which goes to Needs a look).
+- The builder should store the Breeze id on the PCO person if PCO allows it
+  (`remote_id`, reported PATCH-able in 2019 — confirm), in addition to the
+  helper's own link table.
+
+### Field mapping
+
+- A page listing Breeze's profile fields (read live from Breeze's profile
+  field list) with, for each, a PCO target: a built-in PCO field (name parts,
+  nickname, emails, phones, address, birthdate, anniversary, gender, grade,
+  marital status, …), a PCO custom field (FieldDefinition, listed live), or
+  "skip". Sensible defaults for the obvious ones; nothing custom is mapped
+  until the user picks.
+- Value lists (gender, marital status, grade, custom pick-lists) are mapped
+  value by value; an unmapped value is left unchanged in PCO and listed as a
+  warning, not guessed.
+- **Membership:** each Breeze status value → a PCO membership type, or
+  "leave alone". The builder must confirm `membership` is writable via the
+  People API on the user's account; if not, membership goes to a custom
+  field and the user is told.
+- Changing the mapping marks affected people for re-send on the next run
+  (subject to the safety stop).
+
+### Who is synced *(my call)*
+
+All Breeze people who aren't archived are matched and, if unmatched after
+review, created. Archived Breeze people are **never created** in PCO; if
+already linked, they're set inactive (see below). No status is excluded by
+default; a setting can exclude chosen Breeze statuses from creation.
+
+### Multi-value fields (emails, phones, addresses) *(my call)*
+
+Breeze wins for values it owns: the helper adds and updates Breeze's
+emails/phones/addresses in PCO and sets the primary flag to Breeze's, and it
+**removes only values it put there itself** (or that matched Breeze when the
+person was linked). Values that exist only in PCO — for example an email a
+member added in Church Center and logs in with — are left alone. This needs
+a per-value record of what was sent.
+
+### Families → households
+
+Breeze families map to PCO households: Breeze's members are kept in the
+household, Breeze's head is the primary contact, and a person moving family
+in Breeze moves household in PCO. Household members who exist only in PCO
+(no Breeze link) are left where they are.
+The builder should confirm field names against the live Breeze API.
+
+### Archived / deleted in Breeze
+
+Person's PCO status set to **inactive**; never deleted. Reappearing in Breeze
+sets them active again.
+
+### Safety stop *(my call on the mechanics)*
+
+Only the flagged changes wait; everything else keeps syncing. Flagged: any
+name change, and any person being set inactive. If a single run would change
+more than 50 people or set more than 10 inactive, that whole run's changes
+wait instead (a sign of a bad read or bad mapping). Thresholds are settings.
+Held changes are shown on the page; on approval they're re-checked against
+Breeze's current values before being written.
+
+### The page
+
+```
+People  — last synced 9:15 (12 changes)   [Sync now]   Syncing: on
+
+Needs a look (3)
+  Breeze: Jon Smith, jon@x.org   PCO: Jonathan Smith, jon@x.org
+                          [Same person] [Create new in PCO] [Skip]
+Waiting for your OK (0)
+Recent changes  ▸   (person, field, old → new, time)
+Errors (0)
+Field mapping ▸   Membership mapping ▸
+```
+
+## Calls I made (correct any)
+
+- Same app as Part 1; People write access on the PCO token.
+- 15-minute polling (Breeze can't report changes).
+- Match on name + email/phone; everything else to Needs a look.
+- Breeze wins for mapped multi-value fields, including removals.
+- Inactive, never delete.
+- Safety stop holds only flagged people; whole run waits only past 50 people / 10 inactive.
+- Archived Breeze people never created in PCO.
+- Remove only multi-value entries the helper sent; PCO-only emails/phones/addresses and household members are kept.
+- No email notifications.
+
+## Testing against live PCO
+
+The user allows test writes on the live PCO account (PCO has no sandbox).
+Rules: before the first write, check PCO People for workflows/list
+automations that react to new or changed people and tell the user what
+would fire; use one clearly named throwaway person/household (e.g. "ZZ Test
+Bridge") and delete it when done; never touch real people while testing.
+
+## Left to the builder
+
+- Breeze people API shapes (profile fields, families, status, archived) —
+  confirm live, record fixtures.
+- PCO write details: which People endpoints/attributes accept writes
+  (membership, remote_id, field data, household membership) — confirm on the
+  user's account before building each mapping.
+- Schema, paging, retry/backoff, page styling.
+
+## Build order
+
+Part 1 (events + registrations) first, then Part 2, unless the user says
+otherwise.
