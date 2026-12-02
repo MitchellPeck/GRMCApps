@@ -20,11 +20,29 @@ export function isRunning(): boolean {
   return running;
 }
 
-export async function lastRun(db: Pool | import("pg").PoolClient): Promise<{ at: string; ok: boolean; error: string } | null> {
-  const r = await db.query("SELECT finished_at, started_at, ok, error FROM runs WHERE finished_at IS NOT NULL ORDER BY id DESC LIMIT 1");
+type AnyDb = Pool | import("pg").PoolClient;
+
+/** Which Breeze calendars are read into which PCO calendars, as one comparable string. */
+export async function mappingKey(db: AnyDb): Promise<string> {
+  const rows = (await db.query(
+    "SELECT breeze_calendar_id, pco_calendar_id FROM calendar_map WHERE NOT ignored AND pco_calendar_id <> '' ORDER BY breeze_calendar_id"
+  )).rows;
+  return JSON.stringify(rows.map((r: any) => [r.breeze_calendar_id, r.pco_calendar_id]));
+}
+
+export async function lastRun(db: AnyDb): Promise<{ at: string; ok: boolean; error: string; mapping: string } | null> {
+  const r = await db.query("SELECT finished_at, ok, error, mapping FROM runs WHERE finished_at IS NOT NULL ORDER BY id DESC LIMIT 1");
   if (!r.rows[0]) return null;
   const x = r.rows[0];
-  return { at: new Date(x.finished_at).toISOString(), ok: !!x.ok, error: x.error };
+  return { at: new Date(x.finished_at).toISOString(), ok: !!x.ok, error: x.error, mapping: x.mapping };
+}
+
+/** Downloads need a successful check of the calendars as they are mapped right now. */
+export async function downloadBlocker(db: AnyDb): Promise<string | null> {
+  const run = await lastRun(db);
+  if (!run?.ok) return "Check again first — the last check didn't finish";
+  if (run.mapping !== (await mappingKey(db))) return "The calendar mapping changed — check again first";
+  return null;
 }
 
 export async function runCheck(db: Pool, deps: RunDeps = {}): Promise<RunResult> {
@@ -50,6 +68,8 @@ async function check(db: Pool, deps: RunDeps): Promise<RunResult> {
   const maps = (await db.query(
     "SELECT breeze_calendar_id, pco_calendar_id FROM calendar_map WHERE NOT ignored AND pco_calendar_id <> '' ORDER BY breeze_calendar_id"
   )).rows as Array<{ breeze_calendar_id: string; pco_calendar_id: string }>;
+  // Same shape as mappingKey, from the very rows this check reads.
+  await db.query("UPDATE runs SET mapping = $2 WHERE id = $1", [runId, JSON.stringify(maps.map((m) => [m.breeze_calendar_id, m.pco_calendar_id]))]);
   const from = todayLocal(cfg.timezone, deps.now);
   const to = addMonths(from, cfg.horizonMonths);
 

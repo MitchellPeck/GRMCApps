@@ -59,3 +59,9 @@ export function worldFetch(w: World): FetchFn {
     throw new Error("unexpected url " + url);
   }) as unknown as FetchFn;
 }
+
+/** A finished, successful check that read the calendars as they are mapped now. */
+export async function okRun(pool: Pool): Promise<void> {
+  const { mappingKey } = await import("./run");
+  await pool.query("INSERT INTO runs (finished_at, ok, mapping) VALUES (now(), true, $1)", [await mappingKey(pool)]);
+}

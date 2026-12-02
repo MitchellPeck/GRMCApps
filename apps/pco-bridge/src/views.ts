@@ -3,7 +3,7 @@
 import { Pool } from "pg";
 import type { BreezeEvent, EventSnapshot } from "./types";
 import { loadConfig } from "./settings";
-import { lastRun, isRunning } from "./run";
+import { lastRun, isRunning, downloadBlocker, mappingKey } from "./run";
 import { matchEvents, matchForms, MatchBreeze } from "./match";
 import { todayLocal } from "./time";
 import { breezeFormUrl } from "./breeze";
@@ -18,6 +18,8 @@ export interface Status {
   lastRun: { at: string; ok: boolean; error: string } | null;
   running: boolean;
   canDownload: boolean;
+  /** The mapping was changed after the last successful check. */
+  mappingChanged: boolean;
   newEvents: Array<{ calendarId: string; breezeName: string; pcoCalendarName: string; count: number }>;
   waiting: Array<{ downloadId: number; calendarId: string; breezeName: string; createdAt: string; count: number }>;
   sentNotFound: Array<{ breezeId: string; name: string; startLocal: string; sentAt: string }>;
@@ -152,7 +154,8 @@ export async function buildStatus(db: Pool, now: Date = new Date()): Promise<Sta
   const unnamedLocations = (await db.query("SELECT count(*)::int n FROM breeze_locations WHERE btrim(name) = ''")).rows[0].n;
 
   return {
-    lastRun: run, running: isRunning(), canDownload: !!run?.ok,
+    lastRun: run, running: isRunning(), canDownload: !(await downloadBlocker(db)),
+    mappingChanged: !!run?.ok && run.mapping !== (await mappingKey(db)),
     newEvents, waiting, sentNotFound, changed, needsLook, formsToSort, formsMissing, formsNeedsLook, unnamedLocations,
   };
 }

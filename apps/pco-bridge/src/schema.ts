@@ -20,7 +20,9 @@ CREATE TABLE IF NOT EXISTS runs (
   started_at  timestamptz NOT NULL DEFAULT now(),
   finished_at timestamptz,
   ok          boolean,
-  error       text NOT NULL DEFAULT ''
+  error       text NOT NULL DEFAULT '',
+  -- The calendar mapping this check read (see mappingKey); a later change disables downloads.
+  mapping     text NOT NULL DEFAULT ''
 );
 
 CREATE TABLE IF NOT EXISTS breeze_events (

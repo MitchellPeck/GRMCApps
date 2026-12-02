@@ -1,7 +1,7 @@
 // What the page's buttons do. Each touches only this app's own tables.
 import { Pool } from "pg";
 import { loadConfig } from "./settings";
-import { lastRun } from "./run";
+import { downloadBlocker } from "./run";
 import { newEventsFor } from "./views";
 import { buildIcs } from "./ics";
 import { todayLocal } from "./time";
@@ -16,8 +16,8 @@ function slug(s: string): string {
 export async function createDownload(
   db: Pool, calendarId: string, now: Date = new Date()
 ): Promise<Result<{ filename: string; ics: string; downloadId: number }>> {
-  const run = await lastRun(db);
-  if (!run?.ok) return { ok: false, error: "Check again first — the last check didn't finish" };
+  const blocked = await downloadBlocker(db);
+  if (blocked) return { ok: false, error: blocked };
   const cfg = await loadConfig(db);
   const client = await db.connect();
   try {

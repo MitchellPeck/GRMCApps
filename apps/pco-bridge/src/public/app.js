@@ -55,6 +55,7 @@ async function loadStatus() {
   let banner = '';
   if (s.lastRun && !s.lastRun.ok) banner += '<div class="alert alert-err">The last check didn\'t finish: ' + esc(s.lastRun.error) + '. Downloads are off until a check succeeds.</div>';
   else if (!s.lastRun) banner += '<div class="alert alert-info">Set up Settings and Calendars, then press <b>Check now</b>.</div>';
+  if (s.mappingChanged) banner += '<div class="alert alert-warn">The calendar mapping changed. Press <b>Check now</b> before downloading.</div>';
   if (s.unnamedLocations) banner += '<div class="alert alert-warn">' + s.unnamedLocations + ' Breeze location' + (s.unnamedLocations === 1 ? '' : 's') + ' need a name — see Calendars &amp; locations.</div>';
   document.getElementById('banner').innerHTML = banner;
 

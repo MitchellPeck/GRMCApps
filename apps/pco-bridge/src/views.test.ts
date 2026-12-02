@@ -2,7 +2,7 @@ import { strict as assert } from "node:assert";
 import { test, before, beforeEach, after } from "node:test";
 import { Pool } from "pg";
 import { buildStatus, newEventsFor } from "./views";
-import { resetDb, configure } from "./testutil";
+import { resetDb, configure, okRun as recordOkRun } from "./testutil";
 
 const url = process.env.TEST_DATABASE_URL;
 const pool = new Pool({ connectionString: url });
@@ -21,7 +21,7 @@ async function link(id: string, pcoId: string, s: string) {
   await pool.query("INSERT INTO event_links (breeze_instance_id, state, pco_instance_id, pco_event_id, snapshot, linked_at) VALUES ($1,'linked',$2,$3,$4,now())",
     [id, pcoId, "E" + pcoId, s]);
 }
-async function okRun() { await pool.query("INSERT INTO runs (finished_at, ok) VALUES (now(), true)"); }
+async function okRun() { await recordOkRun(pool); }
 
 before(async () => { if (url) await resetDb(pool); });
 after(async () => { await pool.end(); });
@@ -119,4 +119,13 @@ test("forms: to sort, missing and needs-look", { skip: !url }, async () => {
   assert.deepEqual(s.formsMissing, [{ formId: "f2", name: "Easter Lilies 2026", url: "https://grmc.breezechms.com/form/def" }]);
   assert.equal(s.formsNeedsLook[0].formId, "f3");
   assert.equal(s.formsNeedsLook[0].candidates[0].pcoId, "s9");
+});
+
+test("changing the mapping after a check turns downloads off", { skip: !url }, async () => {
+  await okRun();
+  assert.equal((await buildStatus(pool, NOW)).canDownload, true);
+  await pool.query("UPDATE calendar_map SET pco_calendar_id = 'P9' WHERE breeze_calendar_id = '0'");
+  const s = await buildStatus(pool, NOW);
+  assert.equal(s.canDownload, false);
+  assert.equal(s.mappingChanged, true);
 });

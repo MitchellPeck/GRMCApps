@@ -3,7 +3,7 @@ import { test, before, beforeEach, after } from "node:test";
 import { Pool } from "pg";
 import * as A from "./actions";
 import { buildStatus } from "./views";
-import { resetDb, configure } from "./testutil";
+import { resetDb, configure, okRun as recordOkRun } from "./testutil";
 
 const url = process.env.TEST_DATABASE_URL;
 const pool = new Pool({ connectionString: url });
@@ -21,7 +21,7 @@ beforeEach(async () => {
   await resetDb(pool);
   await configure(pool);
   await pool.query(`INSERT INTO calendar_map VALUES ('0','Main Calendar','P1','Sunday',false)`);
-  await pool.query("INSERT INTO runs (finished_at, ok) VALUES (now(), true)");
+  await recordOkRun(pool);
   await ev("1", "Sunday School", "2026-12-06 09:30", ["99142"]);
   await ev("2", "Advent Concert", "2026-12-20 16:00");
   await pool.query("INSERT INTO breeze_locations VALUES ('99142','Room 12')");
@@ -146,4 +146,11 @@ test("forms: sort, link and not-same", { skip: !url }, async () => {
 test("location names are saved trimmed", { skip: !url }, async () => {
   await A.nameLocation(pool, "99142", "  Fellowship Hall ");
   assert.equal((await pool.query("SELECT name FROM breeze_locations WHERE location_id='99142'")).rows[0].name, "Fellowship Hall");
+});
+
+test("download refused when the mapping changed since the last check", { skip: !url }, async () => {
+  await pool.query("UPDATE calendar_map SET pco_calendar_id = 'P9'");
+  const r = await A.createDownload(pool, "0", NOW);
+  assert.equal(r.ok, false);
+  assert.match((r as any).error, /mapping changed/);
 });
