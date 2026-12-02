@@ -1,0 +1,183 @@
+{
+  "links": {
+    "self": "https://api.planningcenteronline.com/calendar/v2/events?filter=future&per_page=5"
+  },
+  "data": [
+    {
+      "type": "Event",
+      "id": "17084689",
+      "attributes": {
+        "approval_status": "P",
+        "created_at": "2025-06-16T18:13:28Z",
+        "description": null,
+        "featured": false,
+        "image_url": null,
+        "link_only": false,
+        "name": "Sunday Service",
+        "percent_approved": 83,
+        "percent_rejected": 0,
+        "registration_url": null,
+        "summary": null,
+        "updated_at": "2026-09-18T01:54:06Z",
+        "visible_in_church_center": true
+      },
+      "relationships": {
+        "calendar": {
+          "data": {
+            "type": "Calendar",
+            "id": "152735"
+          }
+        },
+        "owner": {
+          "data": null
+        }
+      },
+      "links": {
+        "self": "https://api.planningcenteronline.com/calendar/v2/events/17084689",
+        "html": "https://calendar.planningcenteronline.com/events/17084689"
+      }
+    },
+    {
+      "type": "Event",
+      "id": "22717897",
+      "attributes": {
+        "approval_status": "P",
+        "created_at": "2026-09-18T02:25:53Z",
+        "description": null,
+        "featured": false,
+        "image_url": null,
+        "link_only": false,
+        "name": "Grief Share",
+        "percent_approved": 50,
+        "percent_rejected": 0,
+        "registration_url": null,
+        "summary": null,
+        "updated_at": "2026-09-28T20:43:48Z",
+        "visible_in_church_center": false
+      },
+      "relationships": {
+        "calendar": {
+          "data": {
+            "type": "Calendar",
+            "id": "195143"
+          }
+        },
+        "owner": {
+          "data": {
+            "type": "Person",
+            "id": "171495243"
+          }
+        }
+      },
+      "links": {
+        "self": "https://api.planningcenteronline.com/calendar/v2/events/22717897",
+        "html": "https://calendar.planningcenteronline.com/events/22717897"
+      }
+    },
+    {
+      "type": "Event",
+      "id": "22720002",
+      "attributes": {
+        "approval_status": "P",
+        "created_at": "2026-09-18T15:00:41Z",
+        "description": null,
+        "featured": false,
+        "image_url": null,
+        "link_only": false,
+        "name": "Staff Meeting",
+        "percent_approved": 0,
+        "percent_rejected": 0,
+        "registration_url": null,
+        "summary": null,
+        "updated_at": "2026-09-18T15:00:43Z",
+        "visible_in_church_center": false
+      },
+      "relationships": {
+        "calendar": {
+          "data": {
+            "type": "Calendar",
+            "id": "152735"
+          }
+        },
+        "owner": {
+          "data": {
+            "type": "Person",
+            "id": "171495243"
+          }
+        }
+      },
+      "links": {
+        "self": "https://api.planningcenteronline.com/calendar/v2/events/22720002",
+        "html": "https://calendar.planningcenteronline.com/events/22720002"
+      }
+    },
+    {
+      "type": "Event",
+      "id": "23467273",
+      "attributes": {
+        "approval_status": "P",
+        "created_at": "2026-11-17T17:27:45Z",
+        "description": null,
+        "featured": false,
+        "image_url": null,
+        "link_only": false,
+        "name": "Leadership Board Meeting",
+        "percent_approved": 0,
+        "percent_rejected": 0,
+        "registration_url": null,
+        "summary": null,
+        "updated_at": "2026-11-17T17:31:31Z",
+        "visible_in_church_center": false
+      },
+      "relationships": {
+        "calendar": {
+          "data": {
+            "type": "Calendar",
+            "id": "152735"
+          }
+        },
+        "owner": {
+          "data": {
+            "type": "Person",
+            "id": "171495243"
+          }
+        }
+      },
+      "links": {
+        "self": "https://api.planningcenteronline.com/calendar/v2/events/23467273",
+        "html": "https://calendar.planningcenteronline.com/events/23467273"
+      }
+    }
+  ],
+  "included": [],
+  "meta": {
+    "total_count": 4,
+    "count": 4,
+    "can_query_by": [
+      "approval_status",
+      "created_at",
+      "featured",
+      "link_only",
+      "name",
+      "feed_id",
+      "percent_approved",
+      "percent_rejected",
+      "updated_at",
+      "visible_in_church_center"
+    ],
+    "can_include": [
+      "attachments",
+      "calendar",
+      "feed",
+      "owner",
+      "tags"
+    ],
+    "can_filter": [
+      "future"
+    ],
+    "parent": {
+      "id": "498815",
+      "type": "Organization"
+    }
+  }
+}

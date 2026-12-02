@@ -1,0 +1,37 @@
+{
+  "links": {
+    "self": "https://api.planningcenteronline.com/registrations/v2/signups?per_page=5"
+  },
+  "data": [],
+  "included": [],
+  "meta": {
+    "total_count": 0,
+    "count": 0,
+    "can_order_by": [
+      "created_at",
+      "updated_at"
+    ],
+    "can_query_by": [
+      "campuses",
+      "categories",
+      "id",
+      "name"
+    ],
+    "can_include": [
+      "campuses",
+      "categories",
+      "next_signup_time",
+      "selection_types",
+      "signup_location",
+      "signup_times"
+    ],
+    "can_filter": [
+      "archived",
+      "unarchived"
+    ],
+    "parent": {
+      "id": "498815",
+      "type": "Organization"
+    }
+  }
+}

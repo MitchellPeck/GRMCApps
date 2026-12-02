@@ -452,3 +452,44 @@ Bridge") and delete it when done; never touch real people while testing.
 
 Part 1 (events + registrations) first, then Part 2, unless the user says
 otherwise.
+
+## Probe findings (Part 1), 2026-12-02
+
+From the read-only probe (fixtures in `apps/pco-bridge/src/fixtures/`):
+
+- **Breeze events** (`/api/events?…&details=1`): `id` (instance), `event_id`
+  (series), `name`, `category_id` (calendar; Main = `0`), `start_datetime` /
+  `end_datetime` local text `YYYY-MM-DD HH:MM:SS`, `details.input_all_day`
+  (`"0"`/`"1"`), `details.location_ids_json` (location **ids only**). The API
+  returns **no event description**. Without `category_id` it returns Main only.
+- **Breeze registrations:** forms (`/api/forms/list_forms`) carry only id,
+  name, slug, folder, archived, created — **nothing ties a form to an event**,
+  and the event replies have no registration field. (Form field lists can
+  contain people's names; not kept as fixtures.)
+- **PCO event instances** (`/calendar/v2/event_instances?include=event`):
+  `starts_at`/`ends_at` UTC, `all_day_event`, `location` text, `canceled`,
+  `church_center_url`; name on the included Event. Filter
+  `where[calendar_ids]=` exists, so matching can be per mapped calendar. **No
+  iCal UID is exposed**, so matching uses the sent snapshot + name/time.
+- **PCO signups:** none exist yet; fields per the API meta (name, plus
+  `signup_times`, `next_signup_time` includes).
+- **PCO iCal import screen** asks for: Event Owner, Church Center visibility
+  (Published/Unpublished), **Calendar**, Tags. Imported events are
+  auto-approved.
+
+### Decisions after the probe (2026-12-02)
+
+- **Registrations = Breeze forms the user marks as counting** (user chose
+  this). The page lists active Breeze forms not yet sorted ("counts" / "doesn't
+  count"); each counting form with no PCO signup of a matching name is a to-do
+  with a link to the Breeze form (`https://<sub>.breezechms.com/form/<url_slug>`);
+  exact name match links automatically, close names go to Needs a look, and
+  "Link to existing…" links by hand. Forms have only a name, so there is no
+  "registration changed" list.
+- **Calendar mapping targets a real PCO calendar** (chosen from PCO's list);
+  PCO events are read per mapped calendar and matching only considers that
+  calendar. This replaces the "match across all PCO events" call. Canceled
+  PCO instances count as absent.
+- **Locations:** Breeze gives ids only; the page lists each location id seen
+  with a name box. Named locations go into the .ics and the change check.
+- **No descriptions** (Breeze's API has none).

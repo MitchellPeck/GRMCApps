@@ -1,0 +1,91 @@
+[
+  {
+    "id": 0,
+    "oid": "194340",
+    "name": "Main",
+    "color": "b2cd92",
+    "address": "redacted",
+    "embed_key": "kgow4INW%2BDRpES1W4ulXcnIWcZNT8Bc7Lwz3rx5DDJqOD4Vbkq3E6vNDEKITgFxxpkvkp%2FI1IA3J7If4ekulSA%3D%3D"
+  },
+  {
+    "id": "84919",
+    "oid": "194340",
+    "name": "Business Office",
+    "color": "85a5b3",
+    "address": "redacted",
+    "created_on": "2023-04-28 13:11:31",
+    "embed_key": "VjTvtgr4gJIiv1VQUzD8pxYswj3SYFqEN2dO3j3xpuXCgc8tmGtRo2WElMutd5vULeohRYHToSN34EK5pCAy2g%3D%3D"
+  },
+  {
+    "id": "88172",
+    "oid": "194340",
+    "name": "Choir",
+    "color": "00acac",
+    "address": "redacted",
+    "created_on": "2023-09-26 09:25:51",
+    "embed_key": "IqmKQXXF%2B7Lu3%2BS9KhTlD4t5YNk8mG6PSVgaQZg2i1PQyVWNq3TClr3MgHIBFOXdTnbWg4HxXg1PxiLQ6xiwHw%3D%3D"
+  },
+  {
+    "id": "88062",
+    "oid": "194340",
+    "name": "Committees",
+    "color": "526270",
+    "address": "redacted",
+    "created_on": "2023-09-21 14:49:48",
+    "embed_key": "U1QKVP5V0yGzykFyBzpagfqzpXPerltxF4126abjxc33BBvrAfEssralClVEoku%2FC37TNUuU11OSkbIV29174Q%3D%3D"
+  },
+  {
+    "id": "88063",
+    "oid": "194340",
+    "name": "Community",
+    "color": "ba003c",
+    "address": "redacted",
+    "created_on": "2023-09-21 14:53:35",
+    "embed_key": "kr9Kj%2FurfRXTf7C4bjmLmymgMJbqYLni2Cnw1HnOIHhQTIw5sRxhaZd9XK2CwnzapyIrWiOw%2BAm0E90%2BYmYN1w%3D%3D"
+  },
+  {
+    "id": "94928",
+    "oid": "194340",
+    "name": "Facilities",
+    "color": "93a5b4",
+    "address": "redacted",
+    "created_on": "2024-08-21 09:12:12",
+    "embed_key": "fZWcjb%2FCHHC1sgkMSkafn8iXka7wq4wn%2FWaHBJxlvcUmn0swZA4wE%2FhuzxKJckObJcjX8huE6tihdyUzSi5JzQ%3D%3D"
+  },
+  {
+    "id": "101284",
+    "oid": "194340",
+    "name": "Internal",
+    "color": "d3b02b",
+    "address": "redacted",
+    "created_on": "2025-06-19 10:56:23",
+    "embed_key": "N2mVdAN1qmjBYfXtQjfMyZlml0Y8oq3DKMCtefKVSy3SN5ywBf28qRuyA6S%2Bd9hCZxLLIimrPvheuFW%2FCcqrFA%3D%3D"
+  },
+  {
+    "id": "88982",
+    "oid": "194340",
+    "name": "Missions",
+    "color": "ff5900",
+    "address": "redacted",
+    "created_on": "2023-10-30 12:47:49",
+    "embed_key": "t%2B%2F1693BQwKidgZhqS8haVv8C8bRZiKXTrxX5TVwclK5dWqmE4G%2FRGPNKGnd%2BX0p2YMew%2BVnmP4dxZVrSRVvqg%3D%3D"
+  },
+  {
+    "id": "88061",
+    "oid": "194340",
+    "name": "Small Group",
+    "color": "85a5b3",
+    "address": "redacted",
+    "created_on": "2023-09-21 14:49:14",
+    "embed_key": "bcW1G4li%2BTZMzvor%2B8iOoHTxV3xALHmCu8G%2B2hbFx6SGbkGCjddFHkdBKK5bijV7Qx1MmMrNgESEDcnLBnHgng%3D%3D"
+  },
+  {
+    "id": "101698",
+    "oid": "194340",
+    "name": "Worship",
+    "color": "621f86",
+    "address": "redacted",
+    "created_on": "2025-07-14 11:33:14",
+    "embed_key": "hdsSpw96OjTfbS3JL4hUVR2NsHPFcqyiKexQULy0EFxpzAjKImogXv98mgiH2FFyQnRAnGAfZCmDVtcVlLeCGA%3D%3D"
+  }
+]

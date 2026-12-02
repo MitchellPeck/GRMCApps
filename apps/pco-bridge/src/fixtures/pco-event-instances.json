@@ -1,0 +1,374 @@
+{
+  "links": {
+    "self": "https://api.planningcenteronline.com/calendar/v2/event_instances?include=event&order=starts_at&per_page=5&where[starts_at][gte]=2026-12-02T19%3A50%3A56.163Z",
+    "next": "https://api.planningcenteronline.com/calendar/v2/event_instances?include=event&offset=5&order=starts_at&per_page=5&where[starts_at][gte]=2026-12-02T19%3A50%3A56.163Z"
+  },
+  "data": [
+    {
+      "type": "EventInstance",
+      "id": "237090826",
+      "attributes": {
+        "all_day_event": false,
+        "canceled": false,
+        "canceled_at": null,
+        "church_center_url": "https://grmc.churchcenter.com/calendar/event/237090826",
+        "compact_recurrence_description": "Every Sunday",
+        "created_at": "2026-09-18T01:52:21Z",
+        "ends_at": "2026-12-06T17:30:00Z",
+        "location": "GRMC Indian Hills - 1200 Indian Hills Pkwy, Marietta, GA 30062",
+        "name": "Sunday Service",
+        "published_ends_at": "2026-12-06T17:00:00Z",
+        "published_starts_at": "2026-12-06T16:00:00Z",
+        "recurrence": "Weekly",
+        "recurrence_description": "Every Sunday from 9:30am to 12:30pm beginning 09/20/2026",
+        "starts_at": "2026-12-06T14:30:00Z",
+        "updated_at": "2026-09-18T01:52:21Z"
+      },
+      "relationships": {
+        "event": {
+          "links": {
+            "related": "https://api.planningcenteronline.com/calendar/v2/events/17084689"
+          },
+          "data": {
+            "type": "Event",
+            "id": "17084689"
+          }
+        }
+      },
+      "links": {
+        "self": "https://api.planningcenteronline.com/calendar/v2/event_instances/237090826"
+      }
+    },
+    {
+      "type": "EventInstance",
+      "id": "238184098",
+      "attributes": {
+        "all_day_event": false,
+        "canceled": false,
+        "canceled_at": null,
+        "church_center_url": "https://grmc.churchcenter.com/calendar/event/238184098",
+        "compact_recurrence_description": "Every Monday",
+        "created_at": "2026-09-28T20:38:34Z",
+        "ends_at": "2026-12-08T00:30:00Z",
+        "location": "GRMC Indian Hills - 1200 Indian Hills Pkwy, Marietta, GA 30062",
+        "name": "Grief Share",
+        "published_ends_at": "2026-12-08T00:30:00Z",
+        "published_starts_at": "2026-12-07T23:30:00Z",
+        "recurrence": "Weekly",
+        "recurrence_description": "Every Monday from 6:30pm to 7:30pm beginning 09/28/2026",
+        "starts_at": "2026-12-07T23:30:00Z",
+        "updated_at": "2026-09-28T20:38:34Z"
+      },
+      "relationships": {
+        "event": {
+          "links": {
+            "related": "https://api.planningcenteronline.com/calendar/v2/events/22717897"
+          },
+          "data": {
+            "type": "Event",
+            "id": "22717897"
+          }
+        }
+      },
+      "links": {
+        "self": "https://api.planningcenteronline.com/calendar/v2/event_instances/238184098"
+      }
+    },
+    {
+      "type": "EventInstance",
+      "id": "237128370",
+      "attributes": {
+        "all_day_event": false,
+        "canceled": false,
+        "canceled_at": null,
+        "church_center_url": "https://grmc.churchcenter.com/calendar/event/237128370",
+        "compact_recurrence_description": "Every Wednesday",
+        "created_at": "2026-09-18T15:00:41Z",
+        "ends_at": "2026-12-09T17:00:00Z",
+        "location": "GRMC Indian Hills - 1200 Indian Hills Pkwy, Marietta, GA 30062",
+        "name": "Staff Meeting",
+        "published_ends_at": "2026-12-09T17:00:00Z",
+        "published_starts_at": "2026-12-09T16:00:00Z",
+        "recurrence": "Weekly",
+        "recurrence_description": "Every Wednesday from 11:00am to 12:00pm beginning 09/23/2026",
+        "starts_at": "2026-12-09T16:00:00Z",
+        "updated_at": "2026-09-18T15:00:41Z"
+      },
+      "relationships": {
+        "event": {
+          "links": {
+            "related": "https://api.planningcenteronline.com/calendar/v2/events/22720002"
+          },
+          "data": {
+            "type": "Event",
+            "id": "22720002"
+          }
+        }
+      },
+      "links": {
+        "self": "https://api.planningcenteronline.com/calendar/v2/event_instances/237128370"
+      }
+    },
+    {
+      "type": "EventInstance",
+      "id": "237090827",
+      "attributes": {
+        "all_day_event": false,
+        "canceled": false,
+        "canceled_at": null,
+        "church_center_url": "https://grmc.churchcenter.com/calendar/event/237090827",
+        "compact_recurrence_description": "Every Sunday",
+        "created_at": "2026-09-18T01:52:21Z",
+        "ends_at": "2026-12-13T17:30:00Z",
+        "location": "GRMC Indian Hills - 1200 Indian Hills Pkwy, Marietta, GA 30062",
+        "name": "Sunday Service",
+        "published_ends_at": "2026-12-13T17:00:00Z",
+        "published_starts_at": "2026-12-13T16:00:00Z",
+        "recurrence": "Weekly",
+        "recurrence_description": "Every Sunday from 9:30am to 12:30pm beginning 09/20/2026",
+        "starts_at": "2026-12-13T14:30:00Z",
+        "updated_at": "2026-09-18T01:52:21Z"
+      },
+      "relationships": {
+        "event": {
+          "links": {
+            "related": "https://api.planningcenteronline.com/calendar/v2/events/17084689"
+          },
+          "data": {
+            "type": "Event",
+            "id": "17084689"
+          }
+        }
+      },
+      "links": {
+        "self": "https://api.planningcenteronline.com/calendar/v2/event_instances/237090827"
+      }
+    },
+    {
+      "type": "EventInstance",
+      "id": "238184099",
+      "attributes": {
+        "all_day_event": false,
+        "canceled": false,
+        "canceled_at": null,
+        "church_center_url": "https://grmc.churchcenter.com/calendar/event/238184099",
+        "compact_recurrence_description": "Every Monday",
+        "created_at": "2026-09-28T20:38:34Z",
+        "ends_at": "2026-12-15T00:30:00Z",
+        "location": "GRMC Indian Hills - 1200 Indian Hills Pkwy, Marietta, GA 30062",
+        "name": "Grief Share",
+        "published_ends_at": "2026-12-15T00:30:00Z",
+        "published_starts_at": "2026-12-14T23:30:00Z",
+        "recurrence": "Weekly",
+        "recurrence_description": "Every Monday from 6:30pm to 7:30pm beginning 09/28/2026",
+        "starts_at": "2026-12-14T23:30:00Z",
+        "updated_at": "2026-09-28T20:38:34Z"
+      },
+      "relationships": {
+        "event": {
+          "links": {
+            "related": "https://api.planningcenteronline.com/calendar/v2/events/22717897"
+          },
+          "data": {
+            "type": "Event",
+            "id": "22717897"
+          }
+        }
+      },
+      "links": {
+        "self": "https://api.planningcenteronline.com/calendar/v2/event_instances/238184099"
+      }
+    }
+  ],
+  "included": [
+    {
+      "type": "Event",
+      "id": "17084689",
+      "attributes": {
+        "approval_status": "P",
+        "created_at": "2025-06-16T18:13:28Z",
+        "description": null,
+        "featured": false,
+        "image_url": null,
+        "link_only": false,
+        "name": "Sunday Service",
+        "percent_approved": 83,
+        "percent_rejected": 0,
+        "registration_url": null,
+        "summary": null,
+        "updated_at": "2026-09-18T01:54:06Z",
+        "visible_in_church_center": true
+      },
+      "relationships": {
+        "calendar": {
+          "data": {
+            "type": "Calendar",
+            "id": "152735"
+          }
+        },
+        "owner": {
+          "data": null
+        }
+      },
+      "links": {
+        "self": "https://api.planningcenteronline.com/calendar/v2/events/17084689",
+        "html": "https://calendar.planningcenteronline.com/events/17084689"
+      }
+    },
+    {
+      "type": "Event",
+      "id": "22717897",
+      "attributes": {
+        "approval_status": "P",
+        "created_at": "2026-09-18T02:25:53Z",
+        "description": null,
+        "featured": false,
+        "image_url": null,
+        "link_only": false,
+        "name": "Grief Share",
+        "percent_approved": 50,
+        "percent_rejected": 0,
+        "registration_url": null,
+        "summary": null,
+        "updated_at": "2026-09-28T20:43:48Z",
+        "visible_in_church_center": false
+      },
+      "relationships": {
+        "calendar": {
+          "data": {
+            "type": "Calendar",
+            "id": "195143"
+          }
+        },
+        "owner": {
+          "data": {
+            "type": "Person",
+            "id": "171495243"
+          }
+        }
+      },
+      "links": {
+        "self": "https://api.planningcenteronline.com/calendar/v2/events/22717897",
+        "html": "https://calendar.planningcenteronline.com/events/22717897"
+      }
+    },
+    {
+      "type": "Event",
+      "id": "22720002",
+      "attributes": {
+        "approval_status": "P",
+        "created_at": "2026-09-18T15:00:41Z",
+        "description": null,
+        "featured": false,
+        "image_url": null,
+        "link_only": false,
+        "name": "Staff Meeting",
+        "percent_approved": 0,
+        "percent_rejected": 0,
+        "registration_url": null,
+        "summary": null,
+        "updated_at": "2026-09-18T15:00:43Z",
+        "visible_in_church_center": false
+      },
+      "relationships": {
+        "calendar": {
+          "data": {
+            "type": "Calendar",
+            "id": "152735"
+          }
+        },
+        "owner": {
+          "data": {
+            "type": "Person",
+            "id": "171495243"
+          }
+        }
+      },
+      "links": {
+        "self": "https://api.planningcenteronline.com/calendar/v2/events/22720002",
+        "html": "https://calendar.planningcenteronline.com/events/22720002"
+      }
+    }
+  ],
+  "meta": {
+    "total_count": 313,
+    "count": 5,
+    "next": {
+      "offset": 5
+    },
+    "can_order_by": [
+      "created_at",
+      "updated_at",
+      "starts_at",
+      "ends_at"
+    ],
+    "can_query_by": [
+      "calendar_ids",
+      "created_at",
+      "ends_at",
+      "event_name",
+      "kind",
+      "starts_at",
+      "tag_ids",
+      "updated_at"
+    ],
+    "can_include": [
+      "event",
+      "event_times",
+      "resource_bookings",
+      "tags"
+    ],
+    "can_filter": [
+      "future",
+      "not_pending_event_requests",
+      "canceled",
+      "not_canceled",
+      "all",
+      "approver",
+      "approver_subscriber",
+      "manager",
+      "manager_approver",
+      "manager_approver_subscriber",
+      "manager_subscriber",
+      "owner",
+      "owner_approver",
+      "owner_approver_subscriber",
+      "owner_manager_approver",
+      "owner_manager_subscriber",
+      "owner_manager_approver_subscriber",
+      "owner_manager",
+      "owner_subscriber",
+      "subscriber",
+      "approved",
+      "pending",
+      "rejected",
+      "unresolved",
+      "lost",
+      "shared",
+      "lost_due_to_blockout",
+      "approved_pending",
+      "approved_rejected",
+      "pending_rejected",
+      "approved_pending_rejected",
+      "conflict",
+      "approved_conflict",
+      "pending_conflict",
+      "rejected_conflict",
+      "approved_pending_conflict",
+      "approved_rejected_conflict",
+      "pending_rejected_conflict",
+      "approved_pending_rejected_conflict",
+      "event_request_approved",
+      "event_request_pending",
+      "event_request_rejected",
+      "event_request_approved_pending",
+      "event_request_approved_rejected",
+      "event_request_pending_rejected",
+      "event_request_approved_pending_rejected"
+    ],
+    "parent": {
+      "id": "498815",
+      "type": "Organization"
+    }
+  }
+}
