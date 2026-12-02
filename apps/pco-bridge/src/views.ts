@@ -8,7 +8,7 @@ import { matchEvents, matchForms, MatchBreeze } from "./match";
 import { todayLocal } from "./time";
 import { breezeFormUrl } from "./breeze";
 import { pcoEventUrl } from "./pco";
-import { eventFromRow, instanceFromRow, locationNames, toSnapshot } from "./store";
+import { Db, eventFromRow, instanceFromRow, locationNames, toSnapshot } from "./store";
 
 export const SENT_GRACE_DAYS = 7;
 const FIELDS: Array<keyof EventSnapshot> = ["name", "startLocal", "endLocal", "allDay", "location"];
@@ -30,7 +30,7 @@ export interface Status {
 }
 
 /** Unlinked, unsent Breeze events on mapped calendars, with their PCO near-miss candidates. */
-async function unlinked(db: Pool) {
+async function unlinked(db: Db) {
   const rows = (await db.query(
     `SELECT e.*, m.pco_calendar_id FROM breeze_events e
        JOIN calendar_map m ON m.breeze_calendar_id = e.calendar_id AND NOT m.ignored AND m.pco_calendar_id <> ''
@@ -50,7 +50,7 @@ async function unlinked(db: Pool) {
   return { rows, nearMisses, held };
 }
 
-export async function newEventsFor(db: Pool, calendarId: string, now: Date = new Date()): Promise<BreezeEvent[]> {
+export async function newEventsFor(db: Db, calendarId: string, now: Date = new Date()): Promise<BreezeEvent[]> {
   const cfg = await loadConfig(db);
   const today = todayLocal(cfg.timezone, now);
   const { rows, held } = await unlinked(db);

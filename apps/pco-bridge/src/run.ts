@@ -20,7 +20,7 @@ export function isRunning(): boolean {
   return running;
 }
 
-export async function lastRun(db: Pool): Promise<{ at: string; ok: boolean; error: string } | null> {
+export async function lastRun(db: Pool | import("pg").PoolClient): Promise<{ at: string; ok: boolean; error: string } | null> {
   const r = await db.query("SELECT finished_at, started_at, ok, error FROM runs WHERE finished_at IS NOT NULL ORDER BY id DESC LIMIT 1");
   if (!r.rows[0]) return null;
   const x = r.rows[0];
