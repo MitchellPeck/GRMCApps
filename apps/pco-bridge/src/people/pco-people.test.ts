@@ -39,6 +39,8 @@ test("listPcoPeople maps people with their emails, phones, addresses and househo
   const [p] = await P.listPcoPeople(cfg, { fetchFn: serve([{ body: pagePeople }], seen), sleep: noSleep });
   assert.deepEqual(p, {
     id: "501", firstName: "Mary", lastName: "Smith", remoteId: "42", status: "active", membership: "Member",
+    attrs: { first_name: "Mary", last_name: "Smith", nickname: null, middle_name: null, remote_id: 42, status: "active",
+      membership: "Member", birthdate: null, anniversary: null, gender: null, grade: null },
     emails: [{ id: "e1", address: "Mary@Example.org", primary: true }],
     phones: [{ id: "p1", number: "(616) 555-0101", kind: "mobile", primary: true }],
     addresses: [{ id: "a1", street: "1 Main St", city: "Marietta", state: "GA", zip: "30062", kind: "home", primary: true }],

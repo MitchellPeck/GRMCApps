@@ -5,11 +5,14 @@ import type { Address, Email, Phone } from "./types";
 
 export interface PcoPerson {
   id: string; firstName: string; lastName: string; remoteId: string | null; status: string; membership: string | null;
+  /** PCO's current values of the attributes the sync can write (see ATTRS). */
+  attrs: Record<string, string | number | null>;
   emails: Array<Email & { id: string }>; phones: Array<Phone & { id: string }>; addresses: Array<Address & { id: string }>;
   householdIds: string[];
 }
 export type SubKind = "emails" | "phone_numbers" | "addresses";
 
+const ATTRS = ["first_name", "last_name", "nickname", "middle_name", "remote_id", "status", "membership", "birthdate", "anniversary", "gender", "grade"];
 const SUB_TYPE: Record<SubKind, string> = { emails: "Email", phone_numbers: "PhoneNumber", addresses: "Address" };
 const cap = (s: string) => (s ? s[0].toUpperCase() + s.slice(1).toLowerCase() : "Other");
 const s = (v: unknown) => (v === null || v === undefined ? "" : String(v));
@@ -34,6 +37,7 @@ export async function listPcoPeople(cfg: PcoCfg, deps: PcoDeps = {}): Promise<Pc
     remoteId: p.attributes?.remote_id === null || p.attributes?.remote_id === undefined || p.attributes?.remote_id === "" ? null : s(p.attributes.remote_id),
     status: s(p.attributes?.status),
     membership: p.attributes?.membership ?? null,
+    attrs: Object.fromEntries(ATTRS.map((k) => [k, p.attributes?.[k] ?? null])),
     emails: rel(p, "emails", "Email").map((e: any) => ({ id: s(e.id), address: s(e.attributes?.address), primary: !!e.attributes?.primary })),
     phones: rel(p, "phone_numbers", "PhoneNumber").map((e: any) => ({
       id: s(e.id), number: s(e.attributes?.number), kind: s(e.attributes?.location).toLowerCase() || "other", primary: !!e.attributes?.primary,
