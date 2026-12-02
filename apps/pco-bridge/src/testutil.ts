@@ -89,3 +89,93 @@ export function bzPerson(id: string, o: Record<string, any> = {}) {
   };
 }
 
+
+/** A fake Breeze + PCO People for the people run. Records every PCO write. */
+export interface PeopleWorld {
+  breeze: any[];                                   // raw Breeze people (bzPerson)
+  pco: Map<string, any>;                           // id -> { attributes, emails[], phone_numbers[], addresses[], field_data[] }
+  households: Map<string, { name: string; members: string[]; primary: string }>;
+  writes: Array<{ method: string; path: string; body?: any }>;
+  fail?: (method: string, path: string) => number | null;
+  nextId: number;
+}
+
+export function pcoRecord(id: string, first: string, last: string, o: Record<string, any> = {}) {
+  return { id, attributes: { first_name: first, last_name: last, remote_id: o.remote ?? null, status: "active", membership: o.membership ?? null, ...(o.attrs ?? {}) },
+    emails: o.emails ?? [], phone_numbers: o.phones ?? [], addresses: [], field_data: [] };
+}
+
+export function newPeopleWorld(breeze: any[], pco: any[] = []): PeopleWorld {
+  return { breeze, pco: new Map(pco.map((p) => [p.id, p])), households: new Map(), writes: [], nextId: 9000 };
+}
+
+export function peopleFetch(w: PeopleWorld): FetchFn {
+  return (async (u: any, init: any) => {
+    const url = new URL(String(u));
+    const method = init?.method ?? "GET";
+    const path = url.pathname;
+    const body = init?.body ? JSON.parse(init.body) : undefined;
+    const json = (b: any, status = 200) => new Response(status === 204 ? null : JSON.stringify(b), { status });
+    const st = w.fail?.(method, path);
+    if (st) return new Response(JSON.stringify({ errors: [{ title: "Nope" }] }), { status: st, headers: { "Retry-After": "0" } });
+    if (url.hostname.endsWith("breezechms.com")) {
+      if (path === "/api/profile") return new Response(fixture("people-breeze-profile.json"));
+      if (path === "/api/people") {
+        const off = Number(url.searchParams.get("offset") ?? 0), lim = Number(url.searchParams.get("limit") ?? 500);
+        return json(w.breeze.slice(off, off + lim));
+      }
+      const m = /^\/api\/people\/(\w+)$/.exec(path);
+      if (m) return json(w.breeze.find((p) => p.id === m[1]) ?? []);
+      throw new Error("unexpected Breeze url " + path);
+    }
+    if (method !== "GET") w.writes.push({ method, path, body });
+    const id = () => String(w.nextId++);
+    if (path === "/people/v2/people" && method === "GET") {
+      const data: any[] = [], included: any[] = [];
+      for (const p of w.pco.values()) {
+        const rel: any = {};
+        for (const [k, t] of [["emails", "Email"], ["phone_numbers", "PhoneNumber"], ["addresses", "Address"]] as const) {
+          rel[k] = { data: p[k].map((x: any) => ({ type: t, id: x.id })) };
+          for (const x of p[k]) included.push({ type: t, id: x.id, attributes: x });
+        }
+        rel.households = { data: [...w.households.entries()].filter(([, h]) => h.members.includes(p.id)).map(([hid]) => ({ type: "Household", id: hid })) };
+        data.push({ type: "Person", id: p.id, attributes: p.attributes, relationships: rel });
+      }
+      return json({ data, included, links: {} });
+    }
+    if (path === "/people/v2/people" && method === "POST") {
+      const nid = id();
+      w.pco.set(nid, { id: nid, attributes: { ...body.data.attributes }, emails: [], phone_numbers: [], addresses: [], field_data: [] });
+      return json({ data: { id: nid } }, 201);
+    }
+    let m = /^\/people\/v2\/people\/(\w+)$/.exec(path);
+    if (m && method === "PATCH") { Object.assign(w.pco.get(m[1]).attributes, body.data.attributes); return json({ data: {} }); }
+    m = /^\/people\/v2\/people\/(\w+)\/(emails|phone_numbers|addresses|field_data)(?:\/(\w+))?$/.exec(path);
+    if (m) {
+      const p = w.pco.get(m[1]);
+      const list = p[m[2]];
+      if (method === "GET") return json({ data: list.map((x: any) => ({ id: x.id, attributes: x, relationships: { field_definition: { data: { id: String(x.field_definition_id) } } } })), links: {} });
+      if (method === "POST") { const nid = id(); list.push({ ...body.data.attributes, id: nid }); return json({ data: { id: nid } }, 201); }
+      const i = list.findIndex((x: any) => x.id === m![3]);
+      if (method === "PATCH") { list[i] = { ...list[i], ...body.data.attributes }; return json({ data: {} }); }
+      if (method === "DELETE") { list.splice(i, 1); return json(null, 204); }
+    }
+    m = /^\/people\/v2\/field_data\/(\w+)$/.exec(path);
+    if (m) return json({ data: {} }, method === "DELETE" ? 204 : 200);
+    if (path === "/people/v2/households" && method === "POST") {
+      const nid = id();
+      w.households.set(nid, { name: body.data.attributes.name, members: body.data.relationships.people.data.map((x: any) => x.id), primary: body.data.relationships.primary_contact.data.id });
+      return json({ data: { id: nid } }, 201);
+    }
+    m = /^\/people\/v2\/households\/(\w+)(?:\/household_memberships(?:\/(\w+))?)?$/.exec(path);
+    if (m) {
+      const h = w.households.get(m[1])!;
+      if (path.endsWith("household_memberships") && method === "GET")
+        return json({ data: h.members.map((pid) => ({ id: "hm" + pid, relationships: { person: { data: { id: pid } } } })), links: {} });
+      if (path.endsWith("household_memberships") && method === "POST") { h.members.push(body.data.relationships.person.data.id); return json({ data: {} }, 201); }
+      if (m[2] && method === "DELETE") { h.members = h.members.filter((pid) => "hm" + pid !== m![2]); return json(null, 204); }
+      if (method === "PATCH") { h.primary = body.data.relationships.primary_contact.data.id; return json({ data: {} }); }
+    }
+    throw new Error(`unexpected PCO ${method} ${path}`);
+  }) as unknown as FetchFn;
+}
