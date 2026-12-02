@@ -1,0 +1,434 @@
+{
+  "links": {
+    "self": "<text:133>",
+    "next": "<text:142>"
+  },
+  "data": [
+    {
+      "type": "<text:6>",
+      "id": "<digits:9>",
+      "attributes": {
+        "accounting_administrator": false,
+        "anniversary": null,
+        "avatar": "<text:64>",
+        "birthdate": "<date YYYY-MM-DD>",
+        "can_create_forms": true,
+        "can_email_lists": true,
+        "child": false,
+        "created_at": "<datetime ISO>",
+        "demographic_avatar_url": "<text:64>",
+        "directory_status": "<text:11>",
+        "first_name": "<text:8>",
+        "gender": "<text:4>",
+        "given_name": null,
+        "grade": null,
+        "graduation_year": null,
+        "inactivated_at": null,
+        "last_name": "<text:4>",
+        "login_identifier": "<email>",
+        "medical_notes": null,
+        "membership": "<text:6>",
+        "middle_name": null,
+        "name": "<text:13>",
+        "nickname": null,
+        "passed_background_check": true,
+        "people_permissions": "<text:7>",
+        "remote_id": null,
+        "school_type": null,
+        "selective_access": false,
+        "site_administrator": true,
+        "status": "<text:6>",
+        "updated_at": "<datetime ISO>"
+      },
+      "relationships": {
+        "primary_campus": {
+          "data": {
+            "type": "<text:13>",
+            "id": "<digits:6>"
+          }
+        },
+        "emails": {
+          "links": {
+            "related": "<text:70>"
+          },
+          "data": [
+            {
+              "type": "<text:5>",
+              "id": "<digits:9>"
+            },
+            {
+              "type": "<text:5>",
+              "id": "<digits:9>"
+            },
+            {
+              "type": "<text:5>",
+              "id": "<digits:9>"
+            }
+          ]
+        },
+        "phone_numbers": {
+          "links": {
+            "related": "<text:77>"
+          },
+          "data": [
+            {
+              "type": "<text:11>",
+              "id": "<digits:9>"
+            }
+          ]
+        },
+        "addresses": {
+          "links": {
+            "related": "<text:73>"
+          },
+          "data": [
+            {
+              "type": "<text:7>",
+              "id": "<digits:9>"
+            }
+          ]
+        },
+        "field_data": {
+          "links": {
+            "related": "<text:74>"
+          },
+          "data": [
+            {
+              "type": "<text:10>",
+              "id": "<digits:9>"
+            },
+            {
+              "type": "<text:10>",
+              "id": "<digits:9>"
+            },
+            {
+              "type": "<text:10>",
+              "id": "<digits:9>"
+            }
+          ]
+        },
+        "households": {
+          "links": {
+            "related": "<text:74>"
+          },
+          "data": [
+            {
+              "type": "<text:9>",
+              "id": "<digits:8>"
+            }
+          ]
+        }
+      },
+      "links": {
+        "self": "<text:63>",
+        "html": "<text:58>"
+      }
+    },
+    {
+      "type": "<text:6>",
+      "id": "<digits:9>",
+      "attributes": {
+        "accounting_administrator": false,
+        "anniversary": null,
+        "avatar": "<text:64>",
+        "birthdate": null,
+        "can_create_forms": true,
+        "can_email_lists": true,
+        "child": false,
+        "created_at": "<datetime ISO>",
+        "demographic_avatar_url": "<text:64>",
+        "directory_status": "<text:9>",
+        "first_name": "<text:6>",
+        "gender": "<text:4>",
+        "given_name": null,
+        "grade": null,
+        "graduation_year": null,
+        "inactivated_at": null,
+        "last_name": "<text:7>",
+        "login_identifier": "<email>",
+        "medical_notes": null,
+        "membership": "<text:6>",
+        "middle_name": null,
+        "name": "<text:14>",
+        "nickname": null,
+        "passed_background_check": false,
+        "people_permissions": "<text:6>",
+        "remote_id": null,
+        "school_type": null,
+        "selective_access": false,
+        "site_administrator": false,
+        "status": "<text:6>",
+        "updated_at": "<datetime ISO>"
+      },
+      "relationships": {
+        "primary_campus": {
+          "data": {
+            "type": "<text:13>",
+            "id": "<digits:6>"
+          }
+        },
+        "emails": {
+          "links": {
+            "related": "<text:70>"
+          },
+          "data": [
+            {
+              "type": "<text:5>",
+              "id": "<digits:10>"
+            }
+          ]
+        },
+        "phone_numbers": {
+          "links": {
+            "related": "<text:77>"
+          },
+          "data": [
+            {
+              "type": "<text:11>",
+              "id": "<digits:9>"
+            }
+          ]
+        },
+        "addresses": {
+          "links": {
+            "related": "<text:73>"
+          },
+          "data": [
+            {
+              "type": "<text:7>",
+              "id": "<digits:9>"
+            }
+          ]
+        },
+        "field_data": {
+          "links": {
+            "related": "<text:74>"
+          },
+          "data": [
+            {
+              "type": "<text:10>",
+              "id": "<digits:9>"
+            },
+            {
+              "type": "<text:10>",
+              "id": "<digits:9>"
+            },
+            {
+              "type": "<text:10>",
+              "id": "<digits:9>"
+            }
+          ]
+        },
+        "households": {
+          "links": {
+            "related": "<text:74>"
+          },
+          "data": [
+            {
+              "type": "<text:9>",
+              "id": "<digits:8>"
+            }
+          ]
+        }
+      },
+      "links": {
+        "self": "<text:63>",
+        "html": "<text:58>"
+      }
+    },
+    {
+      "type": "<text:6>",
+      "id": "<digits:9>",
+      "attributes": {
+        "accounting_administrator": false,
+        "anniversary": null,
+        "avatar": "<text:64>",
+        "birthdate": null,
+        "can_create_forms": true,
+        "can_email_lists": true,
+        "child": false,
+        "created_at": "<datetime ISO>",
+        "demographic_avatar_url": "<text:64>",
+        "directory_status": "<text:9>",
+        "first_name": "<text:6>",
+        "gender": "<text:4>",
+        "given_name": null,
+        "grade": null,
+        "graduation_year": null,
+        "inactivated_at": null,
+        "last_name": "<text:8>",
+        "login_identifier": "<email>",
+        "medical_notes": null,
+        "membership": null,
+        "middle_name": null,
+        "name": "<text:15>",
+        "nickname": null,
+        "passed_background_check": false,
+        "people_permissions": "<text:6>",
+        "remote_id": null,
+        "school_type": null,
+        "selective_access": false,
+        "site_administrator": false,
+        "status": "<text:6>",
+        "updated_at": "<datetime ISO>"
+      },
+      "relationships": {
+        "primary_campus": {
+          "data": {
+            "type": "<text:13>",
+            "id": "<digits:6>"
+          }
+        },
+        "emails": {
+          "links": {
+            "related": "<text:70>"
+          },
+          "data": [
+            {
+              "type": "<text:5>",
+              "id": "<digits:9>"
+            }
+          ]
+        },
+        "phone_numbers": {
+          "links": {
+            "related": "<text:77>"
+          },
+          "data": [
+            {
+              "type": "<text:11>",
+              "id": "<digits:9>"
+            }
+          ]
+        },
+        "addresses": {
+          "links": {
+            "related": "<text:73>"
+          },
+          "data": []
+        },
+        "field_data": {
+          "links": {
+            "related": "<text:74>"
+          },
+          "data": []
+        },
+        "households": {
+          "links": {
+            "related": "<text:74>"
+          },
+          "data": []
+        }
+      },
+      "links": {
+        "self": "<text:63>",
+        "html": "<text:58>"
+      }
+    }
+  ],
+  "included": [
+    {
+      "type": "<text:5>",
+      "id": "<digits:9>",
+      "attributes": {
+        "address": "<email>",
+        "blocked": false,
+        "created_at": "<datetime ISO>",
+        "location": "<text:4>",
+        "primary": true,
+        "updated_at": "<datetime ISO>",
+        "verified": false
+      },
+      "relationships": {
+        "person": {
+          "data": {
+            "type": "<text:6>",
+            "id": "<digits:9>"
+          }
+        }
+      },
+      "links": {
+        "self": "<text:63>"
+      }
+    },
+    {
+      "type": "<text:5>",
+      "id": "<digits:9>",
+      "attributes": {
+        "address": "<email>",
+        "blocked": false,
+        "created_at": "<datetime ISO>",
+        "location": "<text:4>",
+        "primary": false,
+        "updated_at": "<datetime ISO>",
+        "verified": false
+      },
+      "relationships": {
+        "person": {
+          "data": {
+            "type": "<text:6>",
+            "id": "<digits:9>"
+          }
+        }
+      },
+      "links": {
+        "self": "<text:63>"
+      }
+    },
+    {
+      "type": "<text:5>",
+      "id": "<digits:9>",
+      "attributes": {
+        "address": "<email>",
+        "blocked": false,
+        "created_at": "<datetime ISO>",
+        "location": "<text:4>",
+        "primary": false,
+        "updated_at": "<datetime ISO>",
+        "verified": false
+      },
+      "relationships": {
+        "person": {
+          "data": {
+            "type": "<text:6>",
+            "id": "<digits:9>"
+          }
+        }
+      },
+      "links": {
+        "self": "<text:63>"
+      }
+    }
+  ],
+  "meta": {
+    "total_count": "<number>",
+    "count": "<number>",
+    "next": {
+      "offset": "<number>"
+    },
+    "can_order_by": [
+      "<text:5>",
+      "<text:24>",
+      "<text:11>"
+    ],
+    "can_query_by": [
+      "<text:5>",
+      "<text:24>",
+      "<text:11>"
+    ],
+    "can_include": [
+      "<text:9>",
+      "<text:6>",
+      "<text:10>"
+    ],
+    "can_filter": [
+      "<text:13>",
+      "<text:6>",
+      "<text:19>"
+    ],
+    "parent": {
+      "id": "<digits:6>",
+      "type": "<text:12>"
+    }
+  }
+}

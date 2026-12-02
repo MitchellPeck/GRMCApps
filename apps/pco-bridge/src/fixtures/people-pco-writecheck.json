@@ -1,0 +1,96 @@
+[
+  {
+    "step": "create person",
+    "status": 201
+  },
+  {
+    "step": "patch remote_id=999999999",
+    "status": 200
+  },
+  {
+    "step": "patch membership=\"Member\"",
+    "status": 200
+  },
+  {
+    "step": "patch status=\"inactive\"",
+    "status": 200
+  },
+  {
+    "step": "patch status=\"active\"",
+    "status": 200
+  },
+  {
+    "step": "patch birthdate=\"1990-01-01\"",
+    "status": 200
+  },
+  {
+    "step": "patch anniversary=\"2015-06-01\"",
+    "status": 200
+  },
+  {
+    "step": "patch gender=\"Male\"",
+    "status": 200
+  },
+  {
+    "step": "patch nickname=\"ZZ\"",
+    "status": 200
+  },
+  {
+    "step": "patch grade=5",
+    "status": 200
+  },
+  {
+    "step": "patch marital_status=\"Single\"",
+    "status": 422,
+    "note": "Forbidden Attribute: marital_status cannot be assigned"
+  },
+  {
+    "step": "add emails",
+    "status": 422,
+    "note": "Validation Error: has a disallowed domain name"
+  },
+  {
+    "step": "add phone_numbers",
+    "status": 201
+  },
+  {
+    "step": "patch phone_numbers",
+    "status": 200
+  },
+  {
+    "step": "delete phone_numbers",
+    "status": 204
+  },
+  {
+    "step": "add addresses",
+    "status": 201
+  },
+  {
+    "step": "patch addresses",
+    "status": 200
+  },
+  {
+    "step": "delete addresses",
+    "status": 204
+  },
+  {
+    "step": "add field_datum (Background Check Results)",
+    "status": 201
+  },
+  {
+    "step": "delete field_datum",
+    "status": 204
+  },
+  {
+    "step": "create household",
+    "status": 201
+  },
+  {
+    "step": "delete household",
+    "status": 204
+  },
+  {
+    "step": "delete person",
+    "status": 204
+  }
+]

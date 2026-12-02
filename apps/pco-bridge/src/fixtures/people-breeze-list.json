@@ -1,0 +1,166 @@
+[
+  {
+    "id": "<digits:8>",
+    "first_name": "<text:7>",
+    "force_first_name": "<text:7>",
+    "last_name": "",
+    "nick_name": "",
+    "middle_name": "",
+    "maiden_name": "",
+    "path": "<text:29>",
+    "details": {
+      "1228357757": [
+        {
+          "address": "<email>",
+          "is_primary": "<digits:1>",
+          "allow_bulk": "<digits:1>",
+          "is_private": "<digits:1>",
+          "field_type": "<text:13>"
+        }
+      ],
+      "person_id": "<digits:8>"
+    },
+    "family": []
+  },
+  {
+    "id": "<digits:8>",
+    "first_name": "<text:4>",
+    "force_first_name": "<text:4>",
+    "last_name": "<text:7>",
+    "nick_name": "",
+    "middle_name": "",
+    "maiden_name": "",
+    "path": "<text:29>",
+    "details": {
+      "1203833601": {
+        "value": "<digits:1>",
+        "name": "<text:5>"
+      },
+      "2025072037": "",
+      "2025072117": "<date M/D/YYYY>",
+      "person_id": "<digits:8>",
+      "single_line": "",
+      "date": "<date M/D/YYYY>"
+    },
+    "family": []
+  },
+  {
+    "id": "<digits:8>",
+    "first_name": "<text:3>",
+    "force_first_name": "<text:3>",
+    "last_name": "<text:6>",
+    "nick_name": "",
+    "middle_name": "",
+    "maiden_name": "",
+    "path": "<text:29>",
+    "details": {
+      "335091604": [
+        {
+          "field_type": "<text:5>",
+          "phone_number": "",
+          "phone_type": null,
+          "do_not_text": null,
+          "is_private": null,
+          "people_meta_id": "<digits:10>",
+          "sms_enrollment_status": null,
+          "sms_enrollment_updated_on": null
+        },
+        {
+          "field_type": "<text:5>",
+          "phone_number": "",
+          "phone_type": null,
+          "do_not_text": null,
+          "is_private": null,
+          "people_meta_id": "<digits:10>",
+          "sms_enrollment_status": null,
+          "sms_enrollment_updated_on": null
+        },
+        {
+          "field_type": "<text:5>",
+          "phone_number": "",
+          "phone_type": null,
+          "do_not_text": null,
+          "is_private": null,
+          "people_meta_id": "<digits:10>",
+          "sms_enrollment_status": null,
+          "sms_enrollment_updated_on": null
+        }
+      ],
+      "1203833601": {
+        "value": "<digits:1>",
+        "name": "<text:5>"
+      },
+      "1211063421": [
+        {
+          "field_type": "<text:15>",
+          "street_address": "",
+          "city": "",
+          "state": "",
+          "zip": "",
+          "longitude": "",
+          "latitude": "",
+          "is_primary": "<digits:1>",
+          "is_private": "<digits:1>"
+        }
+      ],
+      "1228357757": [
+        {
+          "address": "<email>",
+          "is_primary": "<digits:1>",
+          "allow_bulk": "<digits:1>",
+          "is_private": "<digits:1>",
+          "field_type": "<text:13>"
+        }
+      ],
+      "1522883294": "",
+      "2025072117": "<date M/D/YYYY>",
+      "2025072202": "<date M/D/YYYY>",
+      "2025072338": "<date M/D/YYYY>",
+      "person_id": "<digits:8>",
+      "date": "<date M/D/YYYY>",
+      "grade": ""
+    },
+    "family": [
+      {
+        "id": "<digits:8>",
+        "oid": "<digits:6>",
+        "person_id": "<digits:8>",
+        "family_id": "<digits:7>",
+        "family_role_id": "<digits:1>",
+        "created_on": "<datetime YYYY-MM-DD HH:MM:SS>",
+        "role_name": "<text:10>",
+        "role_id": "<digits:1>",
+        "order": "<digits:1>",
+        "details": {
+          "id": "<digits:8>",
+          "mds_id": null,
+          "first_name": "<text:3>",
+          "force_first_name": "<text:3>",
+          "last_name": "<text:6>",
+          "thumb_path": "",
+          "path": "<text:29>"
+        }
+      },
+      {
+        "id": "<digits:8>",
+        "oid": "<digits:6>",
+        "person_id": "<digits:8>",
+        "family_id": "<digits:7>",
+        "family_role_id": "<digits:1>",
+        "created_on": "<datetime YYYY-MM-DD HH:MM:SS>",
+        "role_name": "<text:10>",
+        "role_id": "<digits:1>",
+        "order": "<digits:1>",
+        "details": {
+          "id": "<digits:8>",
+          "mds_id": null,
+          "first_name": "<text:6>",
+          "force_first_name": "<text:6>",
+          "last_name": "<text:6>",
+          "thumb_path": "",
+          "path": "<text:29>"
+        }
+      }
+    ]
+  }
+]

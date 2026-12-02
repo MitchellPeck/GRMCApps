@@ -514,3 +514,30 @@ From the read-only probe (fixtures in `apps/pco-bridge/src/fixtures/`):
 - **Locations:** Breeze gives ids only; the page lists each location id seen
   with a name box. Named locations go into the .ics and the change check.
 - **No descriptions** (Breeze's API has none).
+
+## Probe findings (Part 2), 2026-12-02
+
+Counts and shapes only (fixtures `people-*.json` hold no personal data):
+
+- **Breeze:** 1,082 people. `/api/people?details=1` rows: `id`, `first_name`,
+  `last_name`, `nick_name`, `middle_name`, `maiden_name`, `details` keyed by
+  profile field id, and `family` (array of `{person_id, family_id, role_name,
+  role_id, details{first_name,last_name}}`). Field value forms: pick-lists
+  (`multiple_choice`) `{value, name}` (name = option text); dates `M/D/YYYY`;
+  birthdate under `details.date`; grade under `details.grade`; emails
+  `[{address, is_primary, field_type}]`; phones `[{phone_number, phone_type}]`;
+  addresses `[{street_address, city, state, zip, is_primary}]`. Profile
+  (`/api/profile`): sections → fields `{field_id, name, field_type, options[]}`;
+  Status is `multiple_choice` with Member, Guest, Child, Extended Family, Wish To
+  Join, Add to Newsletter, Guest Minister. No marital-status or anniversary field.
+- **PCO:** 1,605 people; **1,077 have `remote_id` = a Breeze id** (all 1,077
+  match a current Breeze person). No custom field holds Breeze ids. Membership in
+  use: Member 11, Guest 3, none 1,591.
+- **Write check** on a throwaway person (created and deleted): accepted
+  `remote_id`, `membership`, `status` inactive/active (no reason needed),
+  `birthdate`, `anniversary`, `gender` ("Male"), `nickname`, `grade`; phone
+  numbers and addresses add/patch/delete (`street_line_1`, `city`, `state`,
+  `zip`, `location`, `primary`); field data add/delete; household create
+  (people + primary_contact) and delete; person delete. **Refused:**
+  `marital_status` ("cannot be assigned"). **Emails not verified** — PCO refused
+  the `example.com` test domain; verify in the final live test.

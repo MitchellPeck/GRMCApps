@@ -1,0 +1,194 @@
+[
+  {
+    "id": "1080629",
+    "name": "Awareness Training Completion Date",
+    "data_type": "date",
+    "deleted_at": null
+  },
+  {
+    "id": "1080630",
+    "name": "Awareness Training Score",
+    "data_type": "number",
+    "deleted_at": null
+  },
+  {
+    "id": "1080631",
+    "name": "Background Check Results",
+    "data_type": "string",
+    "deleted_at": null
+  },
+  {
+    "id": "1080632",
+    "name": "Background Check Renewal Date",
+    "data_type": "date",
+    "deleted_at": null
+  },
+  {
+    "id": "1080633",
+    "name": "Awareness Training Renewal Date",
+    "data_type": "date",
+    "deleted_at": null
+  },
+  {
+    "id": "1080634",
+    "name": "Skillful Screening Training Completion Date",
+    "data_type": "date",
+    "deleted_at": null
+  },
+  {
+    "id": "1080635",
+    "name": "Skillful Screening Training Score",
+    "data_type": "number",
+    "deleted_at": null
+  },
+  {
+    "id": "1082873",
+    "name": "Notes",
+    "data_type": "text",
+    "deleted_at": null
+  },
+  {
+    "id": "1082874",
+    "name": "Join Date",
+    "data_type": "date",
+    "deleted_at": null
+  },
+  {
+    "id": "1082875",
+    "name": "Date of Last Card",
+    "data_type": "date",
+    "deleted_at": null
+  },
+  {
+    "id": "1082876",
+    "name": "Date of Last Call",
+    "data_type": "date",
+    "deleted_at": null
+  },
+  {
+    "id": "1082877",
+    "name": "Date of Last Visit",
+    "data_type": "date",
+    "deleted_at": null
+  },
+  {
+    "id": "1082878",
+    "name": "Date of Last Email",
+    "data_type": "date",
+    "deleted_at": null
+  },
+  {
+    "id": "1082879",
+    "name": "Added Date",
+    "data_type": "date",
+    "deleted_at": null
+  },
+  {
+    "id": "1108683",
+    "name": "Consent to Text",
+    "data_type": "boolean",
+    "deleted_at": null
+  },
+  {
+    "id": "1118437",
+    "name": "Status",
+    "data_type": "select",
+    "deleted_at": null
+  },
+  {
+    "id": "1118438",
+    "name": "Reported By",
+    "data_type": "string",
+    "deleted_at": null
+  },
+  {
+    "id": "1118439",
+    "name": "Details",
+    "data_type": "text",
+    "deleted_at": null
+  },
+  {
+    "id": "1118440",
+    "name": "Sharing Level",
+    "data_type": "select",
+    "deleted_at": null
+  },
+  {
+    "id": "1118441",
+    "name": "I have permission from this person to share their name publicly.",
+    "data_type": "boolean",
+    "deleted_at": null
+  },
+  {
+    "id": "1118485",
+    "name": "Bulletin",
+    "data_type": "date",
+    "deleted_at": null
+  },
+  {
+    "id": "1118486",
+    "name": "Caregiver",
+    "data_type": "string",
+    "deleted_at": null
+  },
+  {
+    "id": "1118487",
+    "name": "Call Notes",
+    "data_type": "text",
+    "deleted_at": null
+  },
+  {
+    "id": "1118488",
+    "name": "Email Notes",
+    "data_type": "text",
+    "deleted_at": null
+  },
+  {
+    "id": "1118489",
+    "name": "Text Notes",
+    "data_type": "text",
+    "deleted_at": null
+  },
+  {
+    "id": "1118490",
+    "name": "Card Date",
+    "data_type": "date",
+    "deleted_at": null
+  },
+  {
+    "id": "1118491",
+    "name": "Verses Sent",
+    "data_type": "text",
+    "deleted_at": null
+  },
+  {
+    "id": "1118492",
+    "name": "Misc",
+    "data_type": "text",
+    "deleted_at": null
+  },
+  {
+    "id": "1118493",
+    "name": "Obituary",
+    "data_type": "text",
+    "deleted_at": null
+  },
+  {
+    "id": "1118520",
+    "name": "Facility",
+    "data_type": "string",
+    "deleted_at": null
+  },
+  {
+    "id": "1121721",
+    "name": "New Profile for Pledge",
+    "data_type": "boolean",
+    "deleted_at": null
+  },
+  {
+    "id": "1154985",
+    "name": "Date on Prayer List",
+    "data_type": "date",
+    "deleted_at": null
+  }
+]
