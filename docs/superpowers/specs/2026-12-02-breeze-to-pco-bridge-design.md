@@ -245,6 +245,7 @@ Monday/Thursday email pattern later.)
 - Repeating events exported per occurrence.
 - Match on name + start time, with manual linking for near misses.
 - Once a day plus on demand; no email.
+- Matching looks at all PCO events, not only the mapped target (the import target may not be readable as a calendar through the API); the target label is shown to the admin for the import step.
 - "Changed" = Breeze vs its own snapshot at linking; Done is trusted.
 - Downloading an .ics marks its events sent; "Didn't import this file" undoes it.
 - 12-month horizon.
