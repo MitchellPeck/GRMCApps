@@ -1,0 +1,22 @@
+export interface Email { address: string; primary: boolean }
+/** kind: "mobile" | "home" | "work" | "other" */
+export interface Phone { number: string; kind: string; primary: boolean }
+export interface Address { street: string; city: string; state: string; zip: string; kind: string; primary: boolean }
+
+export interface BreezePerson {
+  breezeId: string;
+  firstName: string;
+  lastName: string;
+  nickname: string;
+  middleName: string;
+  familyId: string | null;
+  familyRole: "head" | "spouse" | "child" | "other" | null;
+  /** details key -> display value. Keys are field ids, plus "date" (birthdate) and "grade". Pick-lists give the option text. */
+  fields: Record<string, string>;
+  emails: Email[];
+  phones: Phone[];
+  addresses: Address[];
+}
+
+/** valueKey: where the value lives in BreezePerson.fields (the field id, or "date"/"grade" for those types). */
+export interface BreezeField { id: string; name: string; type: string; options: string[]; valueKey: string }

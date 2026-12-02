@@ -4,7 +4,7 @@ import type { BreezeEvent, BreezeForm, FetchFn } from "./types";
 export interface BreezeCfg { subdomain: string; apiKey: string }
 
 // Errors name the status only: the key must never reach a log or the page.
-async function get(cfg: BreezeCfg, path: string, fetchFn: FetchFn): Promise<any> {
+export async function get(cfg: BreezeCfg, path: string, fetchFn: FetchFn): Promise<any> {
   let res: Response;
   try {
     res = await fetchFn(`https://${cfg.subdomain}.breezechms.com${path}`, {

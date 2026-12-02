@@ -103,4 +103,83 @@ CREATE TABLE IF NOT EXISTS form_links (
   pco_signup_id text NOT NULL,
   linked_at     timestamptz NOT NULL DEFAULT now()
 );
+
+-- ── Part 2: people ──────────────────────────────────────────────────────────
+-- sent: what the helper last wrote, or found matching at link time (SentState).
+CREATE TABLE IF NOT EXISTS person_links (
+  breeze_id     text PRIMARY KEY,
+  pco_id        text UNIQUE NOT NULL,
+  linked_at     timestamptz NOT NULL DEFAULT now(),
+  sent          jsonb NOT NULL,
+  missing_since timestamptz
+);
+
+CREATE TABLE IF NOT EXISTS person_review (
+  breeze_id  text PRIMARY KEY,
+  kind       text NOT NULL CHECK (kind IN ('candidates','breeze_only')),
+  candidates jsonb NOT NULL DEFAULT '[]',
+  decided    text
+);
+
+-- The last complete Breeze read (counts, shrink guard).
+CREATE TABLE IF NOT EXISTS people_snapshot (
+  breeze_id text PRIMARY KEY,
+  data      jsonb NOT NULL
+);
+
+-- target: skip | attr:<pco attribute> | custom:<FieldDefinition id> | membership | emails | phones | addresses
+CREATE TABLE IF NOT EXISTS field_map (
+  breeze_field_id text PRIMARY KEY,
+  breeze_name     text NOT NULL,
+  target          text NOT NULL DEFAULT 'skip'
+);
+
+CREATE TABLE IF NOT EXISTS value_map (
+  breeze_field_id text NOT NULL,
+  breeze_value    text NOT NULL,
+  pco_value       text NOT NULL,
+  PRIMARY KEY (breeze_field_id, breeze_value)
+);
+
+CREATE TABLE IF NOT EXISTS people_held (
+  breeze_id  text PRIMARY KEY,
+  reason     text NOT NULL,
+  ops        jsonb NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS people_changes (
+  id         bigserial PRIMARY KEY,
+  at         timestamptz NOT NULL DEFAULT now(),
+  breeze_id  text NOT NULL,
+  name       text NOT NULL,
+  what       text NOT NULL,
+  from_value text,
+  to_value   text
+);
+
+CREATE TABLE IF NOT EXISTS people_errors (
+  breeze_id text PRIMARY KEY,
+  at        timestamptz NOT NULL DEFAULT now(),
+  message   text NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS people_runs (
+  id          bigserial PRIMARY KEY,
+  started_at  timestamptz NOT NULL DEFAULT now(),
+  finished_at timestamptz,
+  ok          boolean,
+  error       text NOT NULL DEFAULT '',
+  read_count  integer,
+  changed     integer,
+  held        integer,
+  held_all    boolean NOT NULL DEFAULT false
+);
+
+CREATE TABLE IF NOT EXISTS family_links (
+  breeze_family_id text PRIMARY KEY,
+  pco_household_id text NOT NULL,
+  sent_members     jsonb NOT NULL DEFAULT '[]',
+  sent_primary     text
+);
 `;

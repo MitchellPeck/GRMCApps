@@ -6,7 +6,8 @@ import { SCHEMA_SQL } from "./schema";
 import { setSetting } from "./settings";
 import type { FetchFn } from "./types";
 
-export const TABLES = ["form_links", "not_same", "event_links", "downloads", "pco_signups", "pco_instances",
+export const TABLES = ["family_links", "people_runs", "people_errors", "people_changes", "people_held", "value_map", "field_map", "people_snapshot", "person_review", "person_links",
+  "form_links", "not_same", "event_links", "downloads", "pco_signups", "pco_instances",
   "form_choices", "breeze_forms", "breeze_locations", "breeze_regs", "reg_links", "breeze_events", "runs", "calendar_map", "settings"];
 
 export async function resetDb(pool: Pool): Promise<void> {
@@ -65,3 +66,26 @@ export async function okRun(pool: Pool): Promise<void> {
   const { mappingKey } = await import("./run");
   await pool.query("INSERT INTO runs (finished_at, ok, mapping) VALUES (now(), true, $1)", [await mappingKey(pool)]);
 }
+
+// Invented values in the shape the probe recorded (people-breeze-family.json).
+export function bzPerson(id: string, o: Record<string, any> = {}) {
+  return {
+    id, first_name: o.first ?? "Mary", force_first_name: o.first ?? "Mary", last_name: o.last ?? "Smith",
+    nick_name: o.nick ?? "", middle_name: "", maiden_name: "", path: "x",
+    details: {
+      person_id: id,
+      "1203833601": o.status === undefined ? { value: "1", name: "Member" } : o.status,
+      "1228357757": o.emails ?? [{ address: `${id}@example.org`, is_primary: "1", allow_bulk: "1", is_private: "0", field_type: "email_primary" }],
+      "335091604": o.phones ?? [
+        { field_type: "phone", phone_number: "(616) 555-0101", phone_type: "mobile" },
+        { field_type: "phone", phone_number: "", phone_type: "home" },
+      ],
+      "1211063421": o.addresses ?? [{ field_type: "street_address", street_address: "1 Main St", city: "Marietta", state: "GA", zip: "30062", is_primary: "1", is_private: "0" }],
+      date: o.birth ?? "4/2/1960",
+      grade: "",
+      "2025072037": o.notes ?? "",
+    },
+    family: o.family ?? [],
+  };
+}
+
