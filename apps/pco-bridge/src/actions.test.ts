@@ -154,3 +154,13 @@ test("download refused when the mapping changed since the last check", { skip: !
   assert.equal(r.ok, false);
   assert.match((r as any).error, /mapping changed/);
 });
+
+test("sameEvent on a sent event keeps the sent snapshot", { skip: !url }, async () => {
+  await A.createDownload(pool, "0", NOW);
+  await pool.query("UPDATE breeze_events SET name = 'Advent Concert (moved)' WHERE instance_id = '2'");
+  await pool.query("INSERT INTO pco_instances VALUES ('91','E91','P1','Advent Concert','2026-12-20 16:00',false,'u')");
+  assert.ok((await A.sameEvent(pool, "2", "91")).ok);
+  const l = (await pool.query("SELECT snapshot FROM event_links WHERE breeze_instance_id='2'")).rows[0];
+  assert.equal(l.snapshot.name, "Advent Concert");
+  assert.equal((await buildStatus(pool, NOW)).changed.length, 1);
+});

@@ -31,12 +31,16 @@ export interface Status {
   unnamedLocations: number;
 }
 
-/** Unlinked, unsent Breeze events on mapped calendars, with their PCO near-miss candidates. */
+/**
+ * Not-yet-linked Breeze events on mapped calendars (unsent, and sent but not seen in PCO),
+ * with their PCO near-miss candidates. `held` = unsent events that aren't "new".
+ */
 async function unlinked(db: Db) {
   const rows = (await db.query(
-    `SELECT e.*, m.pco_calendar_id FROM breeze_events e
+    `SELECT e.*, m.pco_calendar_id, l.state, l.snapshot FROM breeze_events e
        JOIN calendar_map m ON m.breeze_calendar_id = e.calendar_id AND NOT m.ignored AND m.pco_calendar_id <> ''
-      WHERE e.instance_id NOT IN (SELECT breeze_instance_id FROM event_links)
+       LEFT JOIN event_links l ON l.breeze_instance_id = e.instance_id
+      WHERE l.breeze_instance_id IS NULL OR l.state = 'sent'
       ORDER BY e.start_local, e.name`
   )).rows;
   const pco = (await db.query(
@@ -44,19 +48,21 @@ async function unlinked(db: Db) {
   )).rows.map(instanceFromRow);
   const notSame = new Set<string>((await db.query("SELECT breeze_instance_id || '|' || pco_instance_id k FROM not_same")).rows.map((r: any) => r.k));
   const breeze: MatchBreeze[] = rows.map((r: any) => ({
-    breezeId: r.instance_id, name: r.name, startLocal: r.start_local, allDay: r.all_day, pcoCalendarId: r.pco_calendar_id, sent: null,
+    breezeId: r.instance_id, name: r.name, startLocal: r.start_local, allDay: r.all_day, pcoCalendarId: r.pco_calendar_id,
+    sent: r.state === "sent" ? { name: r.snapshot.name, startLocal: r.snapshot.startLocal, allDay: r.snapshot.allDay } : null,
   }));
   // Exact matches are linked by the check; anything matchEvents would link or offer is not "new".
   const { links, nearMisses } = matchEvents({ breeze, pco, notSame });
   const held = new Set([...links.map((l) => l.breezeId), ...nearMisses.map((n) => n.breezeId)]);
-  return { rows, nearMisses, held };
+  const unsent = rows.filter((r: any) => r.state === null);
+  return { rows, unsent, nearMisses, held };
 }
 
 export async function newEventsFor(db: Db, calendarId: string, now: Date = new Date()): Promise<BreezeEvent[]> {
   const cfg = await loadConfig(db);
   const today = todayLocal(cfg.timezone, now);
-  const { rows, held } = await unlinked(db);
-  return rows
+  const { unsent, held } = await unlinked(db);
+  return unsent
     .filter((r: any) => r.calendar_id === calendarId && !held.has(r.instance_id) && r.start_local.slice(0, 10) >= today)
     .map(eventFromRow);
 }
@@ -71,8 +77,8 @@ export async function buildStatus(db: Pool, now: Date = new Date()): Promise<Sta
     (await db.query("SELECT breeze_calendar_id, breeze_name FROM calendar_map")).rows.map((r: any) => [r.breeze_calendar_id, r.breeze_name])
   );
 
-  const { rows, nearMisses, held } = await unlinked(db);
-  const fresh = rows.filter((r: any) => !held.has(r.instance_id) && r.start_local.slice(0, 10) >= today);
+  const { rows, unsent, nearMisses, held } = await unlinked(db);
+  const fresh = unsent.filter((r: any) => !held.has(r.instance_id) && r.start_local.slice(0, 10) >= today);
   const newEvents = maps
     .map((m: any) => ({
       calendarId: m.breeze_calendar_id, breezeName: m.breeze_name, pcoCalendarName: m.pco_calendar_name,
@@ -101,13 +107,15 @@ export async function buildStatus(db: Pool, now: Date = new Date()): Promise<Sta
     createdAt: new Date(r.created_at).toISOString(), count: r.n,
   }));
 
+  const looking = new Set(needsLook.map((n) => n.breezeId));
   const cutoff = new Date(now.getTime() - SENT_GRACE_DAYS * 864e5);
   const links = (await db.query("SELECT * FROM event_links ORDER BY snapshot->>'startLocal'")).rows;
   const current = new Map<string, any>(
     (await db.query("SELECT e.* FROM breeze_events e")).rows.map((r: any) => [r.instance_id, r])
   );
   const sentNotFound = links
-    .filter((l: any) => l.state === "sent" && new Date(l.sent_at) < cutoff && current.has(l.breeze_instance_id))
+    // A sent event with a possible PCO copy is in Needs a look instead.
+    .filter((l: any) => l.state === "sent" && new Date(l.sent_at) < cutoff && current.has(l.breeze_instance_id) && !looking.has(l.breeze_instance_id))
     .map((l: any) => ({ breezeId: l.breeze_instance_id, name: l.snapshot.name, startLocal: l.snapshot.startLocal, sentAt: new Date(l.sent_at).toISOString() }));
 
   const changed: Status["changed"] = [];

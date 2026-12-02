@@ -85,3 +85,25 @@ test("matchForms exact and near", () => {
   assert.deepEqual(r.links, [{ breezeId: "1", pcoId: "a" }]);
   assert.deepEqual(r.nearMisses.map((n: any) => [n.breezeId, n.candidates.map((c: any) => c.id)]), [["2", ["b"]]]);
 });
+
+test("all-day near miss one day apart (PCO may store all-day dates in UTC)", () => {
+  const r = matchEvents({
+    breeze: [b("1", "Office Closed", "2026-12-25 00:00", { allDay: true })],
+    pco: [p("9", "Office Closed", "2026-12-24 00:00", { allDay: true })], notSame: new Set(),
+  });
+  assert.deepEqual(r.links, []);
+  assert.equal(r.nearMisses[0].candidates[0].id, "9");
+});
+
+test("timed events one day apart are not near misses", () => {
+  const r = matchEvents({ breeze: [b("1", "Choir", "2026-12-10 19:00")], pco: [p("9", "Choir", "2026-12-09 19:00")], notSame: new Set() });
+  assert.deepEqual(r.nearMisses, []);
+});
+
+test("a sent event's near miss also uses the sent name and day", () => {
+  const r = matchEvents({
+    breeze: [b("1", "Totally Renamed", "2026-12-21 18:00", { sent: { name: "Advent Concert", startLocal: "2026-12-20 16:00", allDay: false } })],
+    pco: [p("9", "Advent Concert Choir", "2026-12-20 16:00")], notSame: new Set(),
+  });
+  assert.equal(r.nearMisses[0].candidates[0].id, "9");
+});

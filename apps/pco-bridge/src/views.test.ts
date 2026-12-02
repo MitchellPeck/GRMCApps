@@ -129,3 +129,18 @@ test("changing the mapping after a check turns downloads off", { skip: !url }, a
   assert.equal(s.canDownload, false);
   assert.equal(s.mappingChanged, true);
 });
+
+test("two identical sent events go to needs-look, not sent-not-found", { skip: !url }, async () => {
+  await pool.query("INSERT INTO downloads (id, calendar_id) VALUES (1,'0')");
+  for (const id of ["1", "2"]) {
+    await ev(id, "Small Group", "2026-12-10 19:00");
+    await pool.query("INSERT INTO event_links (breeze_instance_id, state, download_id, sent_at, snapshot) VALUES ($1,'sent',1,$2,$3)",
+      [id, new Date(NOW.getTime() - 8 * 864e5), snap("Small Group", "2026-12-10 19:00")]);
+  }
+  await pco("90", "Small Group", "2026-12-10 19:00");
+  await pco("91", "Small Group", "2026-12-10 19:00");
+  const s = await buildStatus(pool, NOW);
+  assert.deepEqual(s.needsLook.map((n: any) => n.breezeId).sort(), ["1", "2"]);
+  assert.equal(s.sentNotFound.length, 0);
+  assert.deepEqual(s.newEvents, []);
+});

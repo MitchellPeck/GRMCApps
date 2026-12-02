@@ -33,6 +33,15 @@ const sameWhen = (a: When, p: PcoInstance) =>
   a.allDay && p.allDay ? a.startLocal.slice(0, 10) === p.startLocal.slice(0, 10) : !a.allDay && !p.allDay && a.startLocal === p.startLocal;
 const exact = (a: When, p: PcoInstance) => normName(a.name) === normName(p.name) && sameWhen(a, p);
 
+const dayNo = (local: string) => Date.parse(`${local.slice(0, 10)}T00:00:00Z`) / 864e5;
+// Same day with a close name. All-day events also allow a day either side, since how PCO
+// stores an all-day date (local or UTC midnight) hasn't been seen live yet.
+const nearWhen = (a: When, p: PcoInstance) => {
+  if (!closeNames(a.name, p.name)) return false;
+  const gap = Math.abs(dayNo(a.startLocal) - dayNo(p.startLocal));
+  return gap === 0 || ((a.allDay || p.allDay) && gap <= 1);
+};
+
 export function matchEvents(input: MatchInput): MatchResult<PcoInstance> {
   const { breeze, pco, notSame } = input;
   const allowed = (b: MatchBreeze, p: PcoInstance) => p.calendarId === b.pcoCalendarId && !notSame.has(`${b.breezeId}|${p.id}`);
@@ -51,8 +60,7 @@ export function matchEvents(input: MatchInput): MatchResult<PcoInstance> {
       links.push({ breezeId: b.breezeId, pcoId: c[0].id });
       continue;
     }
-    const day = b.startLocal.slice(0, 10);
-    const near = pco.filter((p) => allowed(b, p) && (c.includes(p) || (p.startLocal.slice(0, 10) === day && closeNames(b.name, p.name))));
+    const near = pco.filter((p) => allowed(b, p) && (c.includes(p) || nearWhen(b, p) || (b.sent !== null && nearWhen(b.sent, p))));
     if (near.length) nearMisses.push({ breezeId: b.breezeId, candidates: near });
   }
   return { links, nearMisses };

@@ -68,7 +68,9 @@ export async function sameEvent(db: Pool, breezeId: string, pcoId: string): Prom
   if (!p || !e) return { ok: false, error: "That event isn't there any more — check again" };
   const taken = (await db.query("SELECT 1 FROM event_links WHERE pco_instance_id = $1 AND breeze_instance_id <> $2", [pcoId, breezeId])).rows[0];
   if (taken) return { ok: false, error: "That Planning Center event is already matched to another Breeze event" };
-  const snap = toSnapshot(eventFromRow(e), await locationNames(db));
+  // A sent event's PCO copy came from the file: keep that copy so later Breeze edits show as changes.
+  const sent = (await db.query("SELECT snapshot FROM event_links WHERE breeze_instance_id = $1 AND state = 'sent'", [breezeId])).rows[0];
+  const snap = sent ? sent.snapshot : toSnapshot(eventFromRow(e), await locationNames(db));
   await db.query(
     `INSERT INTO event_links (breeze_instance_id, state, pco_instance_id, pco_event_id, snapshot, linked_at)
      VALUES ($1,'linked',$2,$3,$4,now())
