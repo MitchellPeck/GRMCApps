@@ -35,8 +35,8 @@ export async function createDownload(
     for (const it of items) {
       const { instanceId, ...snap } = it;
       await client.query(
-        "INSERT INTO event_links (breeze_instance_id, state, download_id, sent_at, snapshot) VALUES ($1,'sent',$2,now(),$3)",
-        [instanceId, downloadId, JSON.stringify(snap)]
+        "INSERT INTO event_links (breeze_instance_id, state, download_id, sent_at, snapshot, breeze_calendar_id) VALUES ($1,'sent',$2,now(),$3,$4)",
+        [instanceId, downloadId, JSON.stringify(snap), calendarId]
       );
     }
     await client.query("COMMIT");
@@ -72,10 +72,10 @@ export async function sameEvent(db: Pool, breezeId: string, pcoId: string): Prom
   const sent = (await db.query("SELECT snapshot FROM event_links WHERE breeze_instance_id = $1 AND state = 'sent'", [breezeId])).rows[0];
   const snap = sent ? sent.snapshot : toSnapshot(eventFromRow(e), await locationNames(db));
   await db.query(
-    `INSERT INTO event_links (breeze_instance_id, state, pco_instance_id, pco_event_id, snapshot, linked_at)
-     VALUES ($1,'linked',$2,$3,$4,now())
-     ON CONFLICT (breeze_instance_id) DO UPDATE SET state='linked', pco_instance_id=$2, pco_event_id=$3, snapshot=$4, linked_at=now()`,
-    [breezeId, pcoId, p.event_id, JSON.stringify(snap)]
+    `INSERT INTO event_links (breeze_instance_id, state, pco_instance_id, pco_event_id, snapshot, linked_at, breeze_calendar_id)
+     VALUES ($1,'linked',$2,$3,$4,now(),$5)
+     ON CONFLICT (breeze_instance_id) DO UPDATE SET state='linked', pco_instance_id=$2, pco_event_id=$3, snapshot=$4, linked_at=now(), breeze_calendar_id=$5`,
+    [breezeId, pcoId, p.event_id, JSON.stringify(snap), e.calendar_id]
   );
   return { ok: true };
 }

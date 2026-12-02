@@ -155,11 +155,11 @@ async function linkEvents(client: any): Promise<number> {
     const row: any = byId.get(l.breezeId);
     const snap = row.state === "sent" ? row.snapshot : toSnapshot(eventFromRow(row), names);
     await client.query(
-      `INSERT INTO event_links (breeze_instance_id, state, pco_instance_id, pco_event_id, snapshot, linked_at)
-       VALUES ($1,'linked',$2,$3,$4,now())
+      `INSERT INTO event_links (breeze_instance_id, state, pco_instance_id, pco_event_id, snapshot, linked_at, breeze_calendar_id)
+       VALUES ($1,'linked',$2,$3,$4,now(),$5)
        ON CONFLICT (breeze_instance_id) DO UPDATE
-         SET state='linked', pco_instance_id=$2, pco_event_id=$3, snapshot=$4, linked_at=now()`,
-      [l.breezeId, l.pcoId, pcoById.get(l.pcoId)!.eventId, JSON.stringify(snap)]
+         SET state='linked', pco_instance_id=$2, pco_event_id=$3, snapshot=$4, linked_at=now(), breeze_calendar_id=$5`,
+      [l.breezeId, l.pcoId, pcoById.get(l.pcoId)!.eventId, JSON.stringify(snap), row.calendar_id]
     );
   }
   return links.length;

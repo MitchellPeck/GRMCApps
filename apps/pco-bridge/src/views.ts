@@ -23,7 +23,9 @@ export interface Status {
   newEvents: Array<{ calendarId: string; breezeName: string; pcoCalendarName: string; count: number }>;
   waiting: Array<{ downloadId: number; calendarId: string; breezeName: string; createdAt: string; count: number }>;
   sentNotFound: Array<{ breezeId: string; name: string; startLocal: string; sentAt: string }>;
-  changed: Array<{ breezeId: string; name: string; startLocal: string; removed: boolean; diffs: Diff[]; pcoUrl: string | null }>;
+  changed: Array<{ breezeId: string; name: string; startLocal: string; removed: boolean;
+    /** Not in this check because its calendar is no longer synced — it may still exist in Breeze. */
+    unmapped: boolean; diffs: Diff[]; pcoUrl: string | null }>;
   needsLook: Array<{ breezeId: string; name: string; startLocal: string; candidates: Array<{ pcoId: string; name: string; startLocal: string; url: string }> }>;
   formsToSort: Array<{ formId: string; name: string; url: string }>;
   formsMissing: Array<{ formId: string; name: string; url: string }>;
@@ -118,6 +120,7 @@ export async function buildStatus(db: Pool, now: Date = new Date()): Promise<Sta
     .filter((l: any) => l.state === "sent" && new Date(l.sent_at) < cutoff && current.has(l.breeze_instance_id) && !looking.has(l.breeze_instance_id))
     .map((l: any) => ({ breezeId: l.breeze_instance_id, name: l.snapshot.name, startLocal: l.snapshot.startLocal, sentAt: new Date(l.sent_at).toISOString() }));
 
+  const synced = new Set<string>(maps.map((m: any) => m.breeze_calendar_id));
   const changed: Status["changed"] = [];
   for (const l of links) {
     const s: EventSnapshot = l.snapshot;
@@ -125,14 +128,15 @@ export async function buildStatus(db: Pool, now: Date = new Date()): Promise<Sta
     const cur = current.get(l.breeze_instance_id);
     if (!cur) {
       if (s.startLocal.slice(0, 10) >= today)
-        changed.push({ breezeId: l.breeze_instance_id, name: s.name, startLocal: s.startLocal, removed: true, diffs: [], pcoUrl });
+        changed.push({ breezeId: l.breeze_instance_id, name: s.name, startLocal: s.startLocal, removed: true,
+          unmapped: !!l.breeze_calendar_id && !synced.has(l.breeze_calendar_id), diffs: [], pcoUrl });
       continue;
     }
     if (l.state !== "linked") continue;
     const now2 = toSnapshot(eventFromRow(cur), names);
     if (now2.startLocal.slice(0, 10) < today && s.startLocal.slice(0, 10) < today) continue;
     const diffs = FIELDS.filter((f) => (s[f] ?? null) !== (now2[f] ?? null)).map((f) => ({ field: f, from: s[f] ?? null, to: now2[f] ?? null }));
-    if (diffs.length) changed.push({ breezeId: l.breeze_instance_id, name: now2.name, startLocal: now2.startLocal, removed: false, diffs, pcoUrl });
+    if (diffs.length) changed.push({ breezeId: l.breeze_instance_id, name: now2.name, startLocal: now2.startLocal, removed: false, unmapped: false, diffs, pcoUrl });
   }
 
   // Forms

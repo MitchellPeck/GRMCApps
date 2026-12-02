@@ -86,7 +86,9 @@ CREATE TABLE IF NOT EXISTS event_links (
   pco_instance_id    text,
   pco_event_id       text,
   snapshot           jsonb NOT NULL,
-  linked_at          timestamptz
+  linked_at          timestamptz,
+  -- The Breeze calendar the event was on, to tell "removed" from "calendar no longer synced".
+  breeze_calendar_id text NOT NULL DEFAULT ''
 );
 
 CREATE TABLE IF NOT EXISTS not_same (

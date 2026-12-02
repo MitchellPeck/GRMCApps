@@ -144,3 +144,14 @@ test("two identical sent events go to needs-look, not sent-not-found", { skip: !
   assert.equal(s.sentNotFound.length, 0);
   assert.deepEqual(s.newEvents, []);
 });
+
+test("events on a calendar that is no longer synced are labelled unmapped, not removed", { skip: !url }, async () => {
+  await pool.query(`INSERT INTO event_links (breeze_instance_id, state, pco_instance_id, pco_event_id, snapshot, linked_at, breeze_calendar_id)
+    VALUES ('5','linked','90','E90',$1,now(),'88172'), ('6','linked','91','E91',$2,now(),'0')`,
+    [snap("Choir Party", "2026-12-15 18:00"), snap("Gone For Real", "2026-12-16 18:00")]);
+  const s = await buildStatus(pool, NOW);
+  const byId = new Map(s.changed.map((c: any) => [c.breezeId, c]));
+  assert.equal(byId.get("5").unmapped, true);
+  assert.equal(byId.get("6").unmapped, false);
+  assert.equal(byId.get("6").removed, true);
+});

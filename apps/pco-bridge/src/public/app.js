@@ -77,7 +77,7 @@ async function loadStatus() {
   }).join(''));
 
   html += section('Changed in Breeze — fix in PCO', s.changed.length, s.changed.map(function (c) {
-    const what = c.removed ? 'removed from Breeze' : c.diffs.map(function (d) { return FIELD[d.field] + ' ' + esc(fmtVal(d.field, d.from)) + ' → ' + esc(fmtVal(d.field, d.to)); }).join('; ');
+    const what = c.unmapped ? 'its Breeze calendar is no longer synced — it may still be in Breeze; Done stops tracking it' : c.removed ? 'removed from Breeze' : c.diffs.map(function (d) { return FIELD[d.field] + ' ' + esc(fmtVal(d.field, d.from)) + ' → ' + esc(fmtVal(d.field, d.to)); }).join('; ');
     return '<div class="item"><div class="what"><b>' + esc(c.name) + '</b>, ' + when(c.startLocal) + '<small class="diff">' + what + '</small></div><div class="acts">' +
       (c.pcoUrl ? '<a class="btn btn-secondary btn-sm" target="_blank" rel="noopener" href="' + esc(c.pcoUrl) + '">Open in PCO</a>' : '') +
       '<button class="btn btn-primary btn-sm" data-done="' + esc(c.breezeId) + '">Done</button></div></div>';
