@@ -259,9 +259,30 @@ Monday/Thursday email pattern later.)
 
 ## Deploy notes
 
-New app: new database (`db/init/01-databases.sh`), app registry row, compose
-service + Traefik labels, `.env` entries for the DB user/password/name on the
-host. No changes to existing apps' data.
+New app; no changes to existing apps' data, so no DB backup is needed for it.
+Order matters (Watchtower alone can't create a new service):
+
+1. **Host `.env`** (the always-on Mac): add
+   `PCOBRIDGE_DB_NAME=pcobridge`, `PCOBRIDGE_DB_USER=pcobridge_user`,
+   `PCOBRIDGE_DB_PASSWORD=<openssl rand -hex 24>`. (If skipped, db-init now
+   skips this app instead of failing, and only this app fails to start.)
+2. **Build Mac:** `docker compose build pco-bridge && docker compose push pco-bridge`
+   (creates the private GHCR package `grmc-pco-bridge`).
+3. **Host:** `git pull && docker compose -f docker-compose.yml -f docker-compose.remote.yml up -d`
+   (auto-deploy does this once `main` moves) — creates the database, the hub
+   registry row and the container.
+4. **Host, once:** `cloudflared tunnel route dns grmc pco.grmc.app`.
+5. **Hub:** grant "Breeze → PCO" to the user on `/admin/users`.
+6. **In the app:** Settings → Breeze subdomain + API key, PCO app id + secret.
+   Calendars & locations → map each Breeze calendar to a PCO calendar (if the
+   PCO list is empty or errors, `/calendar/v2/calendars` needs checking — it
+   wasn't probed). Press **Check now**, name the Breeze locations, then check
+   again before the first download.
+7. **Bulk load:** for each calendar, Download .ics → PCO Calendar → Events →
+   Import iCal, choosing the **same PCO calendar**, owner, visibility, tags.
+   The next check should move every row from "waiting" to matched; anything
+   left after 7 days shows as "sent but not found".
+8. Sort the Breeze forms (Counts / Doesn't count).
 
 ---
 
