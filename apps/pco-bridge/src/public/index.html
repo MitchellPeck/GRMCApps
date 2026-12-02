@@ -1,2 +1,74 @@
-<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>Breeze → PCO</title></head><body><p>Breeze → PCO</p></body></html>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Breeze → PCO</title>
+<link rel="stylesheet" href="/assets/grmc.css">
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<header>
+  <div class="logo">
+    <div class="seal">G</div>
+    <div><h1>Breeze → PCO</h1><p>Keep Planning Center caught up with Breeze</p></div>
+  </div>
+  <div class="hright">
+    <span class="hlabel" id="last-check">&hellip;</span>
+    <button class="btn btn-gold btn-hdr" id="btn-check" data-default="Check now">Check now</button>
+  </div>
+</header>
+
+<div class="layout">
+  <div class="tabs">
+    <button class="tab active" data-tab="todo">To do</button>
+    <button class="tab" data-tab="calendars">Calendars &amp; locations</button>
+    <button class="tab" data-tab="settings">Settings</button>
+  </div>
+
+  <div class="panel active" id="p-todo">
+    <div id="banner"></div>
+    <div id="todo"><div class="empty">Loading&hellip;</div></div>
+  </div>
+
+  <div class="panel" id="p-calendars">
+    <div class="card">
+      <div class="ct">Calendar mapping</div>
+      <p class="muted">Each Breeze calendar you want in Planning Center goes to one PCO calendar. When you import its file in PCO (Calendar → Events → Import iCal), pick the same calendar there.</p>
+      <div id="cal-msg"></div>
+      <div id="cal-list"><div class="empty">Loading&hellip;</div></div>
+      <div class="btn-row"><button class="btn btn-primary" id="btn-cal" data-default="Save mapping">Save mapping</button></div>
+    </div>
+    <div class="card">
+      <div class="ct">Breeze locations</div>
+      <p class="muted">Breeze only shares location numbers. Name each one once so imported events carry a location. Name them before your first download.</p>
+      <div id="loc-list"><div class="empty">Loading&hellip;</div></div>
+    </div>
+  </div>
+
+  <div class="panel" id="p-settings">
+    <div class="card">
+      <div class="ct">Connections</div>
+      <div id="set-msg"></div>
+      <div class="row2">
+        <div class="field"><label>Breeze subdomain</label><input type="text" id="s-sub" placeholder="yourchurch"><div class="hint">The part before .breezechms.com</div></div>
+        <div class="field"><label>Breeze API key</label><input type="password" id="s-bkey" autocomplete="off"><div class="hint" id="s-bkey-hint"></div></div>
+      </div>
+      <div class="row2">
+        <div class="field"><label>PCO application ID</label><input type="password" id="s-pid" autocomplete="off"><div class="hint" id="s-pid-hint"></div></div>
+        <div class="field"><label>PCO secret</label><input type="password" id="s-psec" autocomplete="off"><div class="hint">From a Personal Access Token at api.planningcenteronline.com. Read-only use.</div></div>
+      </div>
+      <div class="row2">
+        <div class="field"><label>Time zone</label><input type="text" id="s-tz"></div>
+        <div class="field"><label>Months ahead to check</label><input type="number" id="s-hz" min="1" max="24"></div>
+      </div>
+      <div class="btn-row"><button class="btn btn-primary" id="btn-set" data-default="Save settings">Save settings</button></div>
+    </div>
+  </div>
+</div>
+
+<div id="toast" class="toast" hidden></div>
+<script src="/assets/grmc-nav.js"></script>
+<script src="/app.js"></script>
+</body>
+</html>
