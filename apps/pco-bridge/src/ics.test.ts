@@ -37,7 +37,7 @@ test("missing or backwards end becomes one hour", () => {
 
 test("escapes text", () => {
   const s = unfold(buildIcs([item({ name: "Soup, Salad; Bread\\Notes\nmore", location: "Hall, Room 2" })], NY, now));
-  assert.match(s, /SUMMARY:Soup\\, Salad\; Bread\\\\Notes\\nmore\r\n/);
+  assert.ok(s.includes("SUMMARY:Soup\\, Salad\\; Bread\\\\Notes\\nmore\r\n"), s);
   assert.match(s, /LOCATION:Hall\\, Room 2\r\n/);
 });
 
