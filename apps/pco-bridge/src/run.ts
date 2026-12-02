@@ -130,7 +130,10 @@ async function linkEvents(client: any): Promise<number> {
   const byId = new Map(rows.map((r: any) => [r.instance_id, r]));
   const pcoById = new Map<string, PcoInstance>(pco.map((p: PcoInstance) => [p.id, p]));
   for (const l of links) {
-    const snap = toSnapshot(eventFromRow(byId.get(l.breezeId)), names);
+    // A sent event's PCO copy is what was in the file, so keep the sent snapshot: a Breeze
+    // edit made after sending then shows under Changed instead of vanishing.
+    const row: any = byId.get(l.breezeId);
+    const snap = row.state === "sent" ? row.snapshot : toSnapshot(eventFromRow(row), names);
     await client.query(
       `INSERT INTO event_links (breeze_instance_id, state, pco_instance_id, pco_event_id, snapshot, linked_at)
        VALUES ($1,'linked',$2,$3,$4,now())

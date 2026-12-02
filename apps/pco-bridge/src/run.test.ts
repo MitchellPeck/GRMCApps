@@ -2,6 +2,7 @@ import { strict as assert } from "node:assert";
 import { test, before, beforeEach, after } from "node:test";
 import { Pool } from "pg";
 import { runCheck, lastRun } from "./run";
+import { buildStatus } from "./views";
 import { resetDb, configure, World, worldFetch, bzEvent, pcoInstance } from "./testutil";
 
 const url = process.env.TEST_DATABASE_URL;
@@ -93,7 +94,13 @@ test("a sent event links even after a Breeze rename", { skip: !url }, async () =
   const l = (await pool.query("SELECT state, pco_instance_id, snapshot FROM event_links WHERE breeze_instance_id='2'")).rows[0];
   assert.equal(l.state, "linked");
   assert.equal(l.pco_instance_id, "91");
-  assert.equal(l.snapshot.name, "Advent Concert (moved)");
+  // PCO holds what was in the file, so the link keeps the sent copy and the edit shows as a change.
+  assert.equal(l.snapshot.name, "Advent Concert");
+  assert.equal(l.snapshot.startLocal, "2026-12-20 16:00");
+  const s = await buildStatus(pool, deps(w).now);
+  const c = s.changed.find((x) => x.breezeId === "2");
+  assert.ok(c, "rename after sending shows under Changed");
+  assert.deepEqual(c!.diffs.map((d) => d.field), ["name", "startLocal"]);
 });
 
 test("a second check while one is running is refused", { skip: !url }, async () => {
