@@ -10,7 +10,8 @@ CREATE TABLE IF NOT EXISTS settings (
 CREATE TABLE IF NOT EXISTS calendar_map (
   breeze_calendar_id text PRIMARY KEY,
   breeze_name        text NOT NULL,
-  target_label       text NOT NULL DEFAULT '',
+  pco_calendar_id    text NOT NULL DEFAULT '',
+  pco_calendar_name  text NOT NULL DEFAULT '',
   ignored            boolean NOT NULL DEFAULT true
 );
 
@@ -29,36 +30,43 @@ CREATE TABLE IF NOT EXISTS breeze_events (
   name        text NOT NULL,
   start_local text NOT NULL,
   end_local   text,
-  all_day     boolean NOT NULL,
-  location    text NOT NULL DEFAULT '',
-  description text NOT NULL DEFAULT ''
+  all_day      boolean NOT NULL,
+  location_ids text[] NOT NULL DEFAULT '{}'
 );
 
-CREATE TABLE IF NOT EXISTS breeze_regs (
-  instance_id text PRIMARY KEY,
-  name        text NOT NULL,
-  description text NOT NULL DEFAULT '',
-  opens_at    text,
-  closes_at   text,
-  capacity    integer
+-- Breeze gives location ids only; the user names each one once.
+CREATE TABLE IF NOT EXISTS breeze_locations (
+  location_id text PRIMARY KEY,
+  name        text NOT NULL DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS breeze_forms (
+  form_id    text PRIMARY KEY,
+  name       text NOT NULL,
+  slug       text NOT NULL,
+  created_on text NOT NULL
+);
+
+-- No row = not yet sorted by the user.
+CREATE TABLE IF NOT EXISTS form_choices (
+  form_id text PRIMARY KEY,
+  counts  boolean NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS pco_instances (
   id          text PRIMARY KEY,
   event_id    text NOT NULL,
+  calendar_id text NOT NULL,
   name        text NOT NULL,
   start_local text NOT NULL,
   all_day     boolean NOT NULL,
-  uid         text
+  url         text NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS pco_signups (
-  id          text PRIMARY KEY,
-  name        text NOT NULL,
-  description text NOT NULL DEFAULT '',
-  opens_at    text,
-  closes_at   text,
-  capacity    integer
+  id   text PRIMARY KEY,
+  name text NOT NULL,
+  url  text NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS downloads (
@@ -85,9 +93,10 @@ CREATE TABLE IF NOT EXISTS not_same (
   PRIMARY KEY (breeze_instance_id, pco_instance_id)
 );
 
-CREATE TABLE IF NOT EXISTS reg_links (
-  breeze_instance_id text PRIMARY KEY,
-  pco_signup_id      text NOT NULL,
-  snapshot           jsonb NOT NULL
+-- Forms use "form:<id>" in not_same.breeze_instance_id.
+CREATE TABLE IF NOT EXISTS form_links (
+  form_id       text PRIMARY KEY,
+  pco_signup_id text NOT NULL,
+  linked_at     timestamptz NOT NULL DEFAULT now()
 );
 `;
