@@ -36,3 +36,11 @@ create_app_db "$APPROVALS_DB_NAME"   "$APPROVALS_DB_USER"   "$APPROVALS_DB_PASSW
 create_app_db "$MEETINGMINUTES_DB_NAME" "$MEETINGMINUTES_DB_USER" "$MEETINGMINUTES_DB_PASSWORD"
 create_app_db "$EXPENSES_DB_NAME"   "$EXPENSES_DB_USER"   "$EXPENSES_DB_PASSWORD"
 create_app_db "$NARTHEXTV_DB_NAME"  "$NARTHEXTV_DB_USER"  "$NARTHEXTV_DB_PASSWORD"
+# Added after the stack was live: skipped (not fatal) until the host's .env has
+# the PCOBRIDGE_* entries, so a pull before the .env edit can't stop db-init
+# and with it every app that waits on it.
+if [ -n "${PCOBRIDGE_DB_NAME:-}" ] && [ -n "${PCOBRIDGE_DB_USER:-}" ] && [ -n "${PCOBRIDGE_DB_PASSWORD:-}" ]; then
+  create_app_db "$PCOBRIDGE_DB_NAME" "$PCOBRIDGE_DB_USER" "$PCOBRIDGE_DB_PASSWORD"
+else
+  echo "skipping pco-bridge database: PCOBRIDGE_DB_* not set in .env"
+fi

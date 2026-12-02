@@ -201,6 +201,31 @@ services:
       - "traefik.http.services.approvals.loadbalancer.server.port=3000"
       - "com.centurylinklabs.watchtower.enable=true"
 
+  pco-bridge:
+    build:
+      context: .
+      dockerfile: apps/pco-bridge/Dockerfile
+    image: ghcr.io/mitchellpeck/grmc-pco-bridge:latest
+    restart: unless-stopped
+    environment:
+      PCOBRIDGE_DB_USER: "${PCOBRIDGE_DB_USER}"
+      PCOBRIDGE_DB_PASSWORD: "${PCOBRIDGE_DB_PASSWORD}"
+      PCOBRIDGE_DB_NAME: "${PCOBRIDGE_DB_NAME}"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      db-init:
+        condition: service_completed_successfully
+    networks: [hubnet]
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.pco-bridge.rule=Host(`pco.${BASE_DOMAIN}`)"
+      - "traefik.http.routers.pco-bridge.entrypoints=websecure"
+      - "traefik.http.routers.pco-bridge.tls=true"
+      - "traefik.http.routers.pco-bridge.middlewares=hub-forward-auth@file"
+      - "traefik.http.services.pco-bridge.loadbalancer.server.port=3000"
+      - "com.centurylinklabs.watchtower.enable=true"
+
   meeting-minutes:
     build:
       context: .

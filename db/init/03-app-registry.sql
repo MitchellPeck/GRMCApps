@@ -23,7 +23,8 @@ INSERT INTO apps (slug, name, subdomain, icon) VALUES
   ('meeting-minutes', 'Meeting Minutes', 'minutes',   '📝'),
   ('expenses',        'Expenses',        'expenses',  '🧾'),
   ('narthex-tv',      'Narthex TV',      'tv',        '📺'),
-  ('site-previews',   'Website Previews', 'previews', '🎨')
+  ('site-previews',   'Website Previews', 'previews', '🎨'),
+  ('pco-bridge',      'Breeze → PCO',    'pco',       '🔄')
 ON CONFLICT (slug) DO NOTHING;
 
 -- External: the content admin protects itself with Google sign-in. Nobody is
