@@ -5,32 +5,52 @@ import { localToUtc, utcToLocal } from "./time";
 export interface PcoCfg { appId: string; secret: string }
 export interface PcoDeps { fetchFn?: FetchFn; sleep?: (ms: number) => Promise<void> }
 
-const BASE = "https://api.planningcenteronline.com";
+export const BASE = "https://api.planningcenteronline.com";
 const MAX_PAGES = 200;
 const MAX_429 = 5;
 
-// Errors name the status only: the secret must never reach a log or the page.
-async function getAll(cfg: PcoCfg, firstUrl: string, deps: PcoDeps): Promise<{ data: any[]; included: any[] }> {
+/**
+ * One request, waiting out 429s (giving up after MAX_429 in a row). Errors name the status
+ * only: the secret must never reach a log or the page.
+ */
+export async function request(
+  cfg: PcoCfg, method: string, url: string, body: unknown, deps: PcoDeps
+): Promise<{ status: number; body: any }> {
   const fetchFn = deps.fetchFn ?? fetch;
   const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   const auth = "Basic " + Buffer.from(`${cfg.appId}:${cfg.secret}`).toString("base64");
-  const data: any[] = [];
-  const included: any[] = [];
-  let url: string | null = firstUrl;
-  let pages = 0;
-  let busy = 0;
-  while (url) {
-    const res = await fetchFn(url, { headers: { Authorization: auth }, signal: AbortSignal.timeout(20_000) });
+  const headers: Record<string, string> = { Authorization: auth };
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  for (let busy = 0; ; ) {
+    let res: Response;
+    try {
+      res = await fetchFn(url.startsWith("http") ? url : BASE + url, {
+        method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(20_000),
+      });
+    } catch {
+      throw new Error("Couldn't reach Planning Center");
+    }
     if (res.status === 429) {
       if (++busy >= MAX_429) throw new Error("Planning Center is too busy right now (rate limit)");
       const secs = parseInt(res.headers.get("Retry-After") ?? "", 10);
       await sleep((Number.isFinite(secs) ? secs : 20) * 1000);
       continue;
     }
-    busy = 0;
+    let parsed: any = null;
+    try { parsed = res.status === 204 ? null : await res.json(); } catch { parsed = null; }
+    return { status: res.status, body: parsed };
+  }
+}
+
+export async function getAll(cfg: PcoCfg, firstUrl: string, deps: PcoDeps): Promise<{ data: any[]; included: any[] }> {
+  const data: any[] = [];
+  const included: any[] = [];
+  let url: string | null = firstUrl;
+  let pages = 0;
+  while (url) {
+    const res = await request(cfg, "GET", url, undefined, deps);
     if (res.status !== 200) throw new Error(`Planning Center returned ${res.status}`);
-    let body: any;
-    try { body = await res.json(); } catch { body = null; }
+    const body = res.body;
     if (!body || !Array.isArray(body.data)) throw new Error("Planning Center returned an unexpected reply");
     data.push(...body.data);
     if (Array.isArray(body.included)) included.push(...body.included);

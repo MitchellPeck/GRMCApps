@@ -1,0 +1,128 @@
+// Planning Center People: read for matching, write for the sync. Attribute names were
+// confirmed by the Part 2 write check (see spec "Probe findings (Part 2)").
+import { PcoCfg, PcoDeps, getAll, request } from "../pco";
+import type { Address, Email, Phone } from "./types";
+
+export interface PcoPerson {
+  id: string; firstName: string; lastName: string; remoteId: string | null; status: string; membership: string | null;
+  emails: Array<Email & { id: string }>; phones: Array<Phone & { id: string }>; addresses: Array<Address & { id: string }>;
+  householdIds: string[];
+}
+export type SubKind = "emails" | "phone_numbers" | "addresses";
+
+const SUB_TYPE: Record<SubKind, string> = { emails: "Email", phone_numbers: "PhoneNumber", addresses: "Address" };
+const cap = (s: string) => (s ? s[0].toUpperCase() + s.slice(1).toLowerCase() : "Other");
+const s = (v: unknown) => (v === null || v === undefined ? "" : String(v));
+
+async function write(cfg: PcoCfg, method: string, url: string, body: unknown, deps: PcoDeps): Promise<any> {
+  const r = await request(cfg, method, url, body, deps);
+  if (r.status >= 200 && r.status < 300) return r.body;
+  const title = (r.body?.errors ?? []).map((e: any) => [e.title, e.detail].filter(Boolean).join(": ")).filter(Boolean).join("; ");
+  throw new Error(`Planning Center refused (${r.status})${title ? ": " + title : ""}`);
+}
+
+export async function listPcoPeople(cfg: PcoCfg, deps: PcoDeps = {}): Promise<PcoPerson[]> {
+  const q = new URLSearchParams({ include: "emails,phone_numbers,addresses,households", per_page: "100" });
+  const { data, included } = await getAll(cfg, `/people/v2/people?${q}`, deps);
+  const inc = new Map<string, any>(included.map((x: any) => [`${x.type}:${x.id}`, x]));
+  const rel = (p: any, name: string, type: string) =>
+    (p.relationships?.[name]?.data ?? []).map((r: any) => inc.get(`${type}:${r.id}`)).filter(Boolean);
+  return data.map((p: any) => ({
+    id: s(p.id),
+    firstName: s(p.attributes?.first_name),
+    lastName: s(p.attributes?.last_name),
+    remoteId: p.attributes?.remote_id === null || p.attributes?.remote_id === undefined || p.attributes?.remote_id === "" ? null : s(p.attributes.remote_id),
+    status: s(p.attributes?.status),
+    membership: p.attributes?.membership ?? null,
+    emails: rel(p, "emails", "Email").map((e: any) => ({ id: s(e.id), address: s(e.attributes?.address), primary: !!e.attributes?.primary })),
+    phones: rel(p, "phone_numbers", "PhoneNumber").map((e: any) => ({
+      id: s(e.id), number: s(e.attributes?.number), kind: s(e.attributes?.location).toLowerCase() || "other", primary: !!e.attributes?.primary,
+    })),
+    addresses: rel(p, "addresses", "Address").map((e: any) => ({
+      id: s(e.id), street: s(e.attributes?.street_line_1 ?? e.attributes?.street), city: s(e.attributes?.city),
+      state: s(e.attributes?.state), zip: s(e.attributes?.zip), kind: s(e.attributes?.location).toLowerCase() || "home", primary: !!e.attributes?.primary,
+    })),
+    householdIds: (p.relationships?.households?.data ?? []).map((h: any) => s(h.id)),
+  }));
+}
+
+export async function listFieldDefinitions(cfg: PcoCfg, deps: PcoDeps = {}) {
+  const { data } = await getAll(cfg, "/people/v2/field_definitions?per_page=100&include=field_options", deps);
+  return data
+    .filter((f: any) => !f.attributes?.deleted_at)
+    .map((f: any) => ({ id: s(f.id), name: s(f.attributes?.name), dataType: s(f.attributes?.data_type), options: [] as string[] }));
+}
+
+/** PCO has no endpoint for membership types: the values already in use are offered. */
+export function membershipTypes(people: Array<{ membership: string | null }>): string[] {
+  return [...new Set(people.map((p) => p.membership).filter((m): m is string => !!m))].sort();
+}
+
+export async function createPerson(cfg: PcoCfg, attrs: Record<string, unknown>, deps: PcoDeps = {}): Promise<string> {
+  const b = await write(cfg, "POST", "/people/v2/people", { data: { type: "Person", attributes: attrs } }, deps);
+  return s(b?.data?.id);
+}
+
+export async function patchPerson(cfg: PcoCfg, id: string, attrs: Record<string, unknown>, deps: PcoDeps = {}): Promise<void> {
+  await write(cfg, "PATCH", `/people/v2/people/${encodeURIComponent(id)}`, { data: { type: "Person", id, attributes: attrs } }, deps);
+}
+
+function subAttrs(kind: SubKind, v: any): Record<string, unknown> {
+  if (kind === "emails") return { address: v.address, location: "Home", primary: !!v.primary };
+  if (kind === "phone_numbers") return { number: v.number, location: cap(v.kind), primary: !!v.primary };
+  return { street_line_1: v.street, city: v.city, state: v.state, zip: v.zip, location: cap(v.kind), primary: !!v.primary };
+}
+
+export async function addSub(cfg: PcoCfg, personId: string, kind: SubKind, v: Email | Phone | Address, deps: PcoDeps = {}): Promise<string> {
+  const b = await write(cfg, "POST", `/people/v2/people/${encodeURIComponent(personId)}/${kind}`,
+    { data: { type: SUB_TYPE[kind], attributes: subAttrs(kind, v) } }, deps);
+  return s(b?.data?.id);
+}
+
+export async function patchSub(cfg: PcoCfg, personId: string, kind: SubKind, subId: string, v: Email | Phone | Address, deps: PcoDeps = {}): Promise<void> {
+  await write(cfg, "PATCH", `/people/v2/people/${encodeURIComponent(personId)}/${kind}/${encodeURIComponent(subId)}`,
+    { data: { type: SUB_TYPE[kind], id: subId, attributes: subAttrs(kind, v) } }, deps);
+}
+
+export async function deleteSub(cfg: PcoCfg, personId: string, kind: SubKind, subId: string, deps: PcoDeps = {}): Promise<void> {
+  await write(cfg, "DELETE", `/people/v2/people/${encodeURIComponent(personId)}/${kind}/${encodeURIComponent(subId)}`, undefined, deps);
+}
+
+/** Sets a custom field: replaces an existing value, or adds one. */
+export async function setFieldDatum(cfg: PcoCfg, personId: string, fieldDefinitionId: string, value: string, deps: PcoDeps = {}): Promise<void> {
+  const { data } = await getAll(cfg, `/people/v2/people/${encodeURIComponent(personId)}/field_data?per_page=100`, deps);
+  const existing = data.find((d: any) => s(d.relationships?.field_definition?.data?.id) === fieldDefinitionId);
+  if (existing) {
+    if (value === "") await write(cfg, "DELETE", `/people/v2/field_data/${encodeURIComponent(existing.id)}`, undefined, deps);
+    else await write(cfg, "PATCH", `/people/v2/field_data/${encodeURIComponent(existing.id)}`,
+      { data: { type: "FieldDatum", id: existing.id, attributes: { value } } }, deps);
+  } else if (value !== "") {
+    await write(cfg, "POST", `/people/v2/people/${encodeURIComponent(personId)}/field_data`,
+      { data: { type: "FieldDatum", attributes: { field_definition_id: Number(fieldDefinitionId), value } } }, deps);
+  }
+}
+
+const person = (id: string) => ({ type: "Person", id });
+
+export async function createHousehold(cfg: PcoCfg, name: string, memberIds: string[], primaryId: string, deps: PcoDeps = {}): Promise<string> {
+  const b = await write(cfg, "POST", "/people/v2/households", { data: { type: "Household", attributes: { name },
+    relationships: { people: { data: memberIds.map(person) }, primary_contact: { data: person(primaryId) } } } }, deps);
+  return s(b?.data?.id);
+}
+
+export async function addHouseholdMember(cfg: PcoCfg, householdId: string, personId: string, deps: PcoDeps = {}): Promise<void> {
+  await write(cfg, "POST", `/people/v2/households/${encodeURIComponent(householdId)}/household_memberships`,
+    { data: { type: "HouseholdMembership", relationships: { person: { data: person(personId) } } } }, deps);
+}
+
+export async function removeHouseholdMember(cfg: PcoCfg, householdId: string, personId: string, deps: PcoDeps = {}): Promise<void> {
+  const { data } = await getAll(cfg, `/people/v2/households/${encodeURIComponent(householdId)}/household_memberships?per_page=100`, deps);
+  const m = data.find((x: any) => s(x.relationships?.person?.data?.id) === personId);
+  if (!m) return; // already gone
+  await write(cfg, "DELETE", `/people/v2/households/${encodeURIComponent(householdId)}/household_memberships/${encodeURIComponent(m.id)}`, undefined, deps);
+}
+
+export async function setHouseholdPrimary(cfg: PcoCfg, householdId: string, personId: string, deps: PcoDeps = {}): Promise<void> {
+  await write(cfg, "PATCH", `/people/v2/households/${encodeURIComponent(householdId)}`,
+    { data: { type: "Household", id: householdId, relationships: { primary_contact: { data: person(personId) } } } }, deps);
+}
