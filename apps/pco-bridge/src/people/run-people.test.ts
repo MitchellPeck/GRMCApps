@@ -204,3 +204,12 @@ test("a skipped status is never created", { skip: !url }, async () => {
   await runPeople(pool, deps());
   assert.ok(!w.writes.some((x) => x.method === "POST" && x.path === "/people/v2/people"));
 });
+
+test("change log shows contact entries as text", { skip: !url }, async () => {
+  await runPeople(pool, deps());
+  await resolveReview(pool, "44", { skip: true }, deps());
+  await start();
+  await runPeople(pool, deps());
+  const to = (await q("SELECT to_value FROM people_changes WHERE what = 'addresses added' LIMIT 1"))[0].to_value;
+  assert.equal(to, "1 Main St, Marietta, GA, 30062");
+});

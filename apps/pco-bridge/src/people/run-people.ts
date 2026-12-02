@@ -25,11 +25,14 @@ const fullName = (p: { firstName: string; lastName: string }) => `${p.firstName}
 
 // ── mapping ────────────────────────────────────────────────────────────────
 async function loadMaps(db: Pool, fields: BreezeField[], pcoMemberships: string[]): Promise<{ maps: FieldMap[]; values: ValueMap }> {
-  // First run: seed the obvious mapping so the user starts from sensible defaults.
-  if (!(await db.query("SELECT 1 FROM field_map LIMIT 1")).rows[0]) {
-    for (const m of defaultFieldMap(fields))
+  // Any Breeze field without a saved choice gets the default (never a custom field), and
+  // its default values, so saving one field early doesn't turn the others off.
+  const have = new Set<string>((await db.query("SELECT breeze_field_id FROM field_map")).rows.map((r: any) => r.breeze_field_id));
+  const fresh = fields.filter((f) => !have.has(f.id));
+  if (fresh.length) {
+    for (const m of defaultFieldMap(fresh))
       await db.query("INSERT INTO field_map VALUES ($1,$2,$3) ON CONFLICT DO NOTHING", [m.breezeFieldId, m.breezeName, m.target]);
-    for (const [fid, vm] of defaultValueMap(fields, pcoMemberships))
+    for (const [fid, vm] of defaultValueMap(fresh, pcoMemberships))
       for (const [bv, pv] of vm) await db.query("INSERT INTO value_map VALUES ($1,$2,$3) ON CONFLICT DO NOTHING", [fid, bv, pv]);
   }
   const saved = new Map<string, string>((await db.query("SELECT breeze_field_id, target FROM field_map")).rows.map((r: any) => [r.breeze_field_id, r.target]));
@@ -54,7 +57,12 @@ const intSetting = async (db: Pool, key: string, dflt: number) => {
 
 // ── writing one person ─────────────────────────────────────────────────────
 async function logChange(db: Pool, breezeId: string, name: string, what: string, from: unknown, to: unknown) {
-  const t = (v: unknown) => (v === null || v === undefined ? null : typeof v === "object" ? JSON.stringify(v) : String(v));
+  // Readable text for the page: an email/phone/address shows as itself, not as JSON.
+  const t = (v: any): string | null => {
+    if (v === null || v === undefined) return null;
+    if (typeof v !== "object") return String(v);
+    return v.address ?? v.number ?? ([v.street, v.city, v.state, v.zip].filter(Boolean).join(", ") || JSON.stringify(v));
+  };
   await db.query("INSERT INTO people_changes (breeze_id, name, what, from_value, to_value) VALUES ($1,$2,$3,$4,$5)", [breezeId, name, what, t(from), t(to)]);
 }
 
@@ -142,7 +150,9 @@ async function run(db: Pool, deps: RunDeps): Promise<PeopleRunResult> {
   let pcoPeople: PCO.PcoPerson[] = [];
   let maps: FieldMap[], values: ValueMap;
   try {
-    if (unlinked.length || !(await db.query("SELECT 1 FROM field_map LIMIT 1")).rows[0]) pcoPeople = await PCO.listPcoPeople(cfg.pco, deps);
+    const mapped = new Set<string>((await db.query("SELECT breeze_field_id FROM field_map")).rows.map((r: any) => r.breeze_field_id));
+    // PCO's people are needed to link, and to offer its membership values when seeding defaults.
+    if (unlinked.length || fields.some((f) => !mapped.has(f.id))) pcoPeople = await PCO.listPcoPeople(cfg.pco, deps);
   } catch (e) { return fail((e as Error).message, people.length); }
   ({ maps, values } = await loadMaps(db, fields, PCO.membershipTypes(pcoPeople)));
   const membershipKey = maps.find((m) => m.target === "membership")?.valueKey;
@@ -160,7 +170,10 @@ async function run(db: Pool, deps: RunDeps): Promise<PeopleRunResult> {
     }
     for (const c of m.candidates) {
       if (skipped(byBz.get(c.breezeId)!)) continue;
-      await db.query("INSERT INTO person_review (breeze_id, kind, candidates) VALUES ($1,'candidates',$2) ON CONFLICT DO NOTHING", [c.breezeId, JSON.stringify(c.pcoIds)]);
+      // Stored with enough detail to show both people side by side.
+      const cands = c.pcoIds.map((id) => byPco.get(id)!).map((x) => ({
+        pcoId: x.id, name: `${x.firstName} ${x.lastName}`.trim(), emails: x.emails.map((e) => e.address), phones: x.phones.map((ph) => ph.number) }));
+      await db.query("INSERT INTO person_review (breeze_id, kind, candidates) VALUES ($1,'candidates',$2) ON CONFLICT DO NOTHING", [c.breezeId, JSON.stringify(cands)]);
     }
     for (const id of m.breezeOnly) {
       if (skipped(byBz.get(id)!)) continue;
@@ -193,17 +206,24 @@ async function run(db: Pool, deps: RunDeps): Promise<PeopleRunResult> {
       planned.push({ breezeId, name: fullName(p), ops: [], create: true, want: desiredFor(p, maps, values), person: p });
   }
 
+  // Unmapped values etc., counted across people, for the page.
+  const warnCount = new Map<string, number>();
+  for (const p of planned) for (const wmsg of p.want?.warnings ?? []) warnCount.set(wmsg, (warnCount.get(wmsg) ?? 0) + 1);
+  await setSetting(db, "people_warnings", JSON.stringify([...warnCount].map(([m, n]) => `${m} (${n} ${n === 1 ? "person" : "people"})`)));
+
   // 4. Hold.
   await db.query("DELETE FROM people_held");
   const limits = { people: await intSetting(db, "people_hold_people", 50), inactive: await intSetting(db, "people_hold_inactive", 10) };
   const wholeRun = holdWholeRun(planned, limits);
   if (wholeRun && (await getSetting(db, "people_run_approved")) !== "1") {
     const toHold = planned.filter((p) => p.ops.length || p.create);
+    await setSetting(db, "people_held_reason", wholeRun);
     for (const p of toHold)
       await db.query("INSERT INTO people_held (breeze_id, reason, ops) VALUES ($1,$2,$3)", [p.breezeId, wholeRun, JSON.stringify(p.create ? [{ kind: "create" }] : p.ops)]);
     return finish({ ok: true, error: "", changed: 0, held: toHold.length, heldAll: true }, people.length);
   }
   await setSetting(db, "people_run_approved", "");
+  await setSetting(db, "people_held_reason", "");
 
   // 5. Write.
   let changed = 0, held = 0;

@@ -6,6 +6,7 @@ import { ensureSchema, pool } from "./db";
 import { meRoutes } from "./routes/me";
 import { statusRoutes } from "./routes/status";
 import { settingsRoutes } from "./routes/settings";
+import { peopleRoutes } from "./routes/people";
 import { runCheck } from "./run";
 
 const app = Fastify({ logger: true, trustProxy: true });
@@ -14,6 +15,7 @@ app.register(fastifyStatic, { root: join(__dirname, "public"), prefix: "/" });
 app.register(meRoutes);
 app.register(statusRoutes, { db: pool });
 app.register(settingsRoutes, { db: pool });
+app.register(peopleRoutes, { db: pool });
 app.get("/healthz", async () => ({ ok: true }));
 
 // Once a day, plus once shortly after boot. runCheck refuses to overlap a manual check.

@@ -22,6 +22,7 @@
 <div class="layout">
   <div class="tabs">
     <button class="tab active" data-tab="todo">To do</button>
+    <button class="tab" data-tab="people">People</button>
     <button class="tab" data-tab="calendars">Calendars &amp; locations</button>
     <button class="tab" data-tab="settings">Settings</button>
   </div>
@@ -29,6 +30,35 @@
   <div class="panel active" id="p-todo">
     <div id="banner"></div>
     <div id="todo"><div class="empty">Loading&hellip;</div></div>
+  </div>
+
+  <div class="panel" id="p-people">
+    <div class="card">
+      <div class="ct" id="pp-head">People</div>
+      <p class="muted" id="pp-line">&hellip;</p>
+      <div id="pp-banner"></div>
+      <div class="btn-row">
+        <button class="btn btn-primary" id="pp-sync" data-default="Sync now">Sync now</button>
+        <button class="btn btn-gold" id="pp-start" data-default="Start syncing">Start syncing</button>
+        <button class="btn btn-secondary" id="pp-pause" data-default="Pause">Pause</button>
+      </div>
+    </div>
+    <div id="pp-body"><div class="empty">Loading&hellip;</div></div>
+    <div class="card">
+      <div class="ct">Field mapping</div>
+      <p class="muted">Which Breeze field goes to which Planning Center field. Names always sync. Breeze wins for anything mapped.</p>
+      <div id="fm-msg"></div>
+      <div id="fm-list"><div class="empty">Open this tab to load Breeze's fields.</div></div>
+      <div class="btn-row"><button class="btn btn-primary" id="fm-save" data-default="Save field mapping">Save field mapping</button></div>
+    </div>
+    <div class="card">
+      <div class="ct">Values</div>
+      <p class="muted">For pick-list fields (like Status → Membership), choose the Planning Center value for each Breeze option. Unchosen options leave Planning Center unchanged.</p>
+      <div class="field"><label>Field</label><select id="vm-field"></select></div>
+      <div id="vm-list"></div>
+      <div class="field"><label>Never create people with these Breeze statuses</label><input type="text" id="vm-skip" placeholder="e.g. Add to Newsletter, Guest Minister"><div class="hint">Comma-separated. Already-linked people still sync.</div></div>
+      <div class="btn-row"><button class="btn btn-primary" id="vm-save" data-default="Save values">Save values</button></div>
+    </div>
   </div>
 
   <div class="panel" id="p-calendars">

@@ -245,6 +245,135 @@ function switchTab(id) {
   if (id === 'todo') loadStatus();
   if (id === 'calendars') { loadCalendars(); loadLocations(); }
   if (id === 'settings') loadSettings();
+  if (id === 'people') { loadPeople(); loadFieldMap(); }
 }
 document.querySelectorAll('.tab').forEach(function (t) { t.addEventListener('click', function () { switchTab(t.dataset.tab); }); });
-loadStatus();
+// Open a tab from the address (e.g. #people) so it can be bookmarked.
+if (/^#(people|calendars|settings)$/.test(location.hash)) switchTab(location.hash.slice(1)); else loadStatus();
+
+// ── People ──────────────────────────────────────────────────────────────────
+function list(items) { return items && items.length ? items.map(esc).join(', ') : '<span class="muted">none</span>'; }
+
+async function loadPeople() {
+  let s;
+  try { s = await api('/api/people/status'); } catch (e) { document.getElementById('pp-body').innerHTML = '<div class="alert alert-err">' + esc(e.message) + '</div>'; return; }
+  const lr = s.lastRun;
+  document.getElementById('pp-head').textContent = 'People — ' + (s.running ? 'syncing…' : lr ? 'last synced ' + new Date(lr.at).toLocaleString() + (lr.ok ? ' (' + lr.changed + ' change' + (lr.changed === 1 ? '' : 's') + ')' : '') : 'not synced yet');
+  document.getElementById('pp-line').textContent = 'Syncing: ' + (s.syncing ? 'on' : 'off') + ' · ' + s.counts.breeze + ' in Breeze · ' + s.counts.linked + ' linked to Planning Center · ' + s.counts.review + ' to look at';
+  // The shared .btn style sets display, so the hidden attribute alone isn't enough.
+  document.getElementById('pp-start').style.display = s.syncing ? 'none' : '';
+  document.getElementById('pp-pause').style.display = s.syncing ? '' : 'none';
+  let banner = '';
+  if (!s.syncing) banner += '<div class="alert alert-info">Nothing is written to Planning Center until you press <b>Start syncing</b>. Sync now only reads and matches.</div>';
+  if (lr && !lr.ok) banner += '<div class="alert alert-err">The last sync didn\'t finish: ' + esc(lr.error) + '</div>';
+  if (s.heldAll) banner += '<div class="alert alert-warn">Nothing was written: ' + esc(s.heldAll) + '. Check "Waiting for your OK", then <button class="btn btn-sm-gold" data-approverun="1">Approve all</button> (they\'re written on the next sync).</div>';
+  document.getElementById('pp-banner').innerHTML = banner;
+
+  let html = '';
+  html += section('Needs a look', s.needsLook.filter(function (n) { return !n.decided; }).length, s.needsLook.map(function (n) {
+    const b = n.breeze;
+    const who = '<b>' + esc(b.name) + '</b><small>Breeze · emails: ' + list(b.emails) + ' · phones: ' + list(b.phones) + '</small>';
+    const cands = n.candidates.map(function (c) {
+      return '<li>PCO: <a target="_blank" rel="noopener" href="' + esc(c.url) + '">' + esc(c.name) + '</a> · ' + list(c.emails) + ' · ' + list(c.phones) +
+        ' <button class="btn btn-primary btn-sm" data-psame="' + esc(n.breezeId) + '|' + esc(c.pcoId) + '">Same person</button></li>';
+    }).join('');
+    const state = n.decided === 'create' ? ' <span class="pill pill-info">will be created</span>' : '';
+    return '<div class="item"><div class="what">' + who + state + (cands ? '<ul class="cands">' + cands + '</ul>' : '<small>Not found in Planning Center.</small>') + '</div><div class="acts">' +
+      '<button class="btn btn-secondary btn-sm" data-pcreate="' + esc(n.breezeId) + '">Create new in PCO</button>' +
+      '<button class="btn btn-secondary btn-sm" data-pskip="' + esc(n.breezeId) + '">Skip</button></div></div>';
+  }).join(''));
+  html += section('Waiting for your OK', s.held.length, s.held.map(function (h) {
+    return '<div class="item"><div class="what"><b>' + esc(h.name) + '</b> — ' + esc(h.reason) + '<small>' + h.summary.map(esc).join('<br>') + '</small></div><div class="acts">' +
+      '<button class="btn btn-primary btn-sm" data-papprove="' + esc(h.breezeId) + '">Approve</button>' +
+      '<button class="btn btn-secondary btn-sm" data-pdiscard="' + esc(h.breezeId) + '">Keep Planning Center as is</button></div></div>';
+  }).join(''));
+  if (s.errors.length) html += section('Errors', s.errors.length, s.errors.map(function (e) {
+    return '<div class="item"><div class="what"><b>' + esc(e.name) + '</b><small>' + esc(e.message) + '</small></div></div>';
+  }).join(''));
+  if (s.warnings.length) html += section('Warnings', s.warnings.length, s.warnings.map(function (w) { return '<div class="item"><div class="what">' + esc(w) + '</div></div>'; }).join(''));
+  html += section('Recent changes', 0, s.recent.map(function (c) {
+    return '<div class="item"><div class="what">' + esc(c.name) + ': ' + esc(c.what) + (c.to !== null ? ' → ' + esc(c.to) : '') + '<small>' + new Date(c.at).toLocaleString() + '</small></div></div>';
+  }).join(''));
+  document.getElementById('pp-body').innerHTML = html;
+}
+
+document.getElementById('p-people').addEventListener('click', function (ev) {
+  const b = ev.target.closest('button'); if (!b) return;
+  const d = b.dataset;
+  const go = async function (path, body) {
+    b.disabled = true;
+    try { await api(path, { method: 'POST', body: body || {} }); } catch (e) { toast(e.message); }
+    loadPeople();
+  };
+  if (d.psame) { const p = d.psame.split('|'); return go('/api/people/review/' + encodeURIComponent(p[0]), { same: p[1] }); }
+  if (d.pcreate) return go('/api/people/review/' + encodeURIComponent(d.pcreate), { create: true });
+  if (d.pskip) return go('/api/people/review/' + encodeURIComponent(d.pskip), { skip: true });
+  if (d.papprove) return go('/api/people/held/' + encodeURIComponent(d.papprove) + '/approve');
+  if (d.pdiscard) return go('/api/people/held/' + encodeURIComponent(d.pdiscard) + '/discard');
+  if (d.approverun) return go('/api/people/held/approve-run');
+});
+
+[['pp-sync', '/api/people/sync', 'Syncing…'], ['pp-start', '/api/people/start', 'Starting…'], ['pp-pause', '/api/people/pause', 'Pausing…']].forEach(function (x) {
+  document.getElementById(x[0]).addEventListener('click', async function () {
+    const b = this; setBtn(b, true, x[2]);
+    try { const r = await api(x[1], { method: 'POST' }); if (r && r.error) toast(r.error); else if (x[0] === 'pp-sync') toast(r.ok ? 'Sync finished' : r.error); }
+    catch (e) { toast(e.message); }
+    setBtn(b, false); loadPeople();
+  });
+});
+
+// Field mapping
+let fieldData = null;
+async function loadFieldMap() {
+  const el = document.getElementById('fm-list');
+  try { fieldData = await api('/api/people/fields'); } catch (e) { el.innerHTML = '<div class="alert alert-err">' + esc(e.message) + '</div>'; return; }
+  document.getElementById('fm-msg').innerHTML = fieldData.errors.map(function (e) { return '<div class="alert alert-warn">' + esc(e) + '</div>'; }).join('');
+  el.innerHTML = fieldData.fields.map(function (f, i) {
+    return '<div class="map-row"><div><b>' + esc(f.breezeName) + '</b> <small class="muted">' + esc(f.type) + '</small></div><div></div>' +
+      '<select class="fm-t" data-i="' + i + '">' + fieldData.targets.map(function (t) {
+        return '<option value="' + esc(t.value) + '"' + (t.value === f.target ? ' selected' : '') + '>' + esc(t.label) + '</option>';
+      }).join('') + '</select></div>';
+  }).join('');
+  const sel = document.getElementById('vm-field');
+  sel.innerHTML = fieldData.fields.filter(function (f) { return f.options.length; })
+    .map(function (f) { return '<option value="' + esc(f.breezeFieldId) + '">' + esc(f.breezeName) + '</option>'; }).join('');
+  loadValues();
+  try { document.getElementById('vm-skip').value = (await api('/api/people/skip-statuses')).join(', '); } catch (e) { /* leave blank */ }
+}
+document.getElementById('fm-save').addEventListener('click', async function () {
+  if (!fieldData) return;
+  const b = this; setBtn(b, true, 'Saving…');
+  const rows = fieldData.fields.map(function (f, i) {
+    return { breezeFieldId: f.breezeFieldId, breezeName: f.breezeName, target: document.querySelector('.fm-t[data-i="' + i + '"]').value };
+  });
+  try { await api('/api/people/fields', { method: 'PUT', body: rows }); toast('Saved. Changes reach Planning Center on the next sync — a big change waits for your OK.'); }
+  catch (e) { toast(e.message); }
+  setBtn(b, false); loadFieldMap();
+});
+
+let valueData = null;
+async function loadValues() {
+  const id = document.getElementById('vm-field').value;
+  const el = document.getElementById('vm-list');
+  if (!id) { el.innerHTML = '<div class="empty">No pick-list fields.</div>'; return; }
+  try { valueData = await api('/api/people/values/' + encodeURIComponent(id)); } catch (e) { el.innerHTML = '<div class="alert alert-err">' + esc(e.message) + '</div>'; return; }
+  const dl = '<datalist id="vm-choices">' + valueData.choices.map(function (c) { return '<option value="' + esc(c) + '">'; }).join('') + '</datalist>';
+  el.innerHTML = dl + valueData.options.map(function (o, i) {
+    return '<div class="loc-row"><span>' + esc(o) + '</span><input type="text" list="vm-choices" class="vm-v" data-i="' + i + '" value="' + esc(valueData.map[o] || '') + '" placeholder="(leave unchanged)"><span></span></div>';
+  }).join('');
+}
+document.getElementById('vm-field').addEventListener('change', loadValues);
+document.getElementById('vm-save').addEventListener('click', async function () {
+  const b = this; setBtn(b, true, 'Saving…');
+  try {
+    const id = document.getElementById('vm-field').value;
+    if (id && valueData) {
+      const rows = valueData.options.map(function (o, i) { return { breezeValue: o, pcoValue: document.querySelector('.vm-v[data-i="' + i + '"]').value }; });
+      await api('/api/people/values/' + encodeURIComponent(id), { method: 'PUT', body: rows });
+    }
+    const skip = document.getElementById('vm-skip').value.split(',').map(function (x) { return x.trim(); }).filter(Boolean);
+    await api('/api/people/skip-statuses', { method: 'PUT', body: skip });
+    toast('Saved');
+  } catch (e) { toast(e.message); }
+  setBtn(b, false);
+});
