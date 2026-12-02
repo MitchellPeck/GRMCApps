@@ -96,3 +96,9 @@ test("emails/phones/addresses pass through; a skipped kind is unmanaged (null)",
   assert.equal(d.phones, null);
   assert.equal(d.addresses!.length, 1);
 });
+
+test("impossible dates are refused", async () => {
+  const { maps, values } = await setup();
+  const d = desiredFor(parsePerson(bzPerson("1", { birth: "13/45/2020" })), maps, values);
+  assert.equal("birthdate" in d.attrs, false);
+});

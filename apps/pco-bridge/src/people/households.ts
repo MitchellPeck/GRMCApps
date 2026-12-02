@@ -51,40 +51,66 @@ export function planHouseholds(
   return [...ops.filter((o) => o.kind === "remove"), ...ops.filter((o) => o.kind !== "remove")];
 }
 
-/** Plans and applies household changes; records progress after each write. Returns writes made. */
-export async function syncHouseholds(db: Pool, cfg: PcoCfg, people: BreezePerson[], deps: import("../pco").PcoDeps): Promise<number> {
+/**
+ * Plans household changes for this run. `protect`: PCO ids never to remove from a household
+ * this run (people missing from the read, or whose change is held) — a vanished family field or
+ * a short read must not empty households.
+ */
+export async function planHouseholdOps(db: Pool, cfg: PcoCfg, people: BreezePerson[], protect: Set<string>, deps: import("../pco").PcoDeps): Promise<HouseholdOp[]> {
   const links = new Map<string, string>((await db.query("SELECT breeze_id, pco_id FROM person_links")).rows.map((r: any) => [r.breeze_id, r.pco_id]));
-  const families = new Map<string, FamilyLink>((await db.query("SELECT * FROM family_links")).rows.map((r: any) =>
-    [r.breeze_family_id, { householdId: r.pco_household_id, sentMembers: r.sent_members, sentPrimary: r.sent_primary }]));
+  const families = await loadFamilies(db);
   const needAdopt = people.some((p) => p.familyId && !families.has(p.familyId) && links.has(p.breezeId));
   const pcoHouseholdsOf = new Map<string, string[]>();
   if (needAdopt) for (const p of await PCO.listPcoPeople(cfg, deps)) pcoHouseholdsOf.set(p.id, p.householdIds);
-  const ops = planHouseholds(people, links, families, pcoHouseholdsOf);
+  return planHouseholds(people, links, families, pcoHouseholdsOf).filter((o) => !(o.kind === "remove" && protect.has(o.pcoId)));
+}
 
+async function loadFamilies(db: Pool): Promise<Map<string, FamilyLink>> {
+  return new Map<string, FamilyLink>((await db.query("SELECT * FROM family_links")).rows.map((r: any) =>
+    [r.breeze_family_id, { householdId: r.pco_household_id, sentMembers: r.sent_members, sentPrimary: r.sent_primary }]));
+}
+
+/**
+ * Applies planned household ops, recording progress after each write. A failure stops only
+ * that family (recorded as an error) — other families still sync. A rate limit stops all.
+ */
+export async function applyHouseholdOps(db: Pool, cfg: PcoCfg, ops: HouseholdOp[], deps: import("../pco").PcoDeps): Promise<number> {
+  const families = await loadFamilies(db);
   const save = async (familyId: string, f: FamilyLink) => {
     families.set(familyId, f);
     await db.query(`INSERT INTO family_links VALUES ($1,$2,$3,$4)
       ON CONFLICT (breeze_family_id) DO UPDATE SET pco_household_id = $2, sent_members = $3, sent_primary = $4`,
       [familyId, f.householdId, JSON.stringify(f.sentMembers), f.sentPrimary]);
   };
+  const failed = new Set<string>();
   let writes = 0;
   for (const op of ops) {
+    if (failed.has(op.familyId)) continue;
     const f = families.get(op.familyId);
-    if (op.kind === "adopt") { await save(op.familyId, { householdId: op.householdId, sentMembers: op.members, sentPrimary: null }); continue; }
-    if (op.kind === "create") {
-      const hid = await PCO.createHousehold(cfg, op.name, op.memberPcoIds, op.primaryPcoId, deps);
-      await save(op.familyId, { householdId: hid, sentMembers: op.memberPcoIds, sentPrimary: op.primaryPcoId });
-    } else if (op.kind === "add") {
-      await PCO.addHouseholdMember(cfg, op.householdId, op.pcoId, deps);
-      await save(op.familyId, { ...f!, sentMembers: [...f!.sentMembers, op.pcoId] });
-    } else if (op.kind === "remove") {
-      await PCO.removeHouseholdMember(cfg, op.householdId, op.pcoId, deps);
-      await save(op.familyId, { ...f!, sentMembers: f!.sentMembers.filter((x) => x !== op.pcoId) });
-    } else {
-      await PCO.setHouseholdPrimary(cfg, op.householdId, op.pcoId, deps);
-      await save(op.familyId, { ...f!, sentPrimary: op.pcoId });
+    try {
+      if (op.kind === "adopt") { await save(op.familyId, { householdId: op.householdId, sentMembers: op.members, sentPrimary: null }); continue; }
+      if (op.kind === "create") {
+        const hid = await PCO.createHousehold(cfg, op.name, op.memberPcoIds, op.primaryPcoId, deps);
+        await save(op.familyId, { householdId: hid, sentMembers: op.memberPcoIds, sentPrimary: op.primaryPcoId });
+      } else if (op.kind === "add") {
+        await PCO.addHouseholdMember(cfg, op.householdId, op.pcoId, deps);
+        await save(op.familyId, { ...f!, sentMembers: [...f!.sentMembers, op.pcoId] });
+      } else if (op.kind === "remove") {
+        await PCO.removeHouseholdMember(cfg, op.householdId, op.pcoId, deps);
+        await save(op.familyId, { ...f!, sentMembers: f!.sentMembers.filter((x) => x !== op.pcoId) });
+      } else {
+        await PCO.setHouseholdPrimary(cfg, op.householdId, op.pcoId, deps);
+        await save(op.familyId, { ...f!, sentPrimary: op.pcoId });
+      }
+      writes++;
+    } catch (e) {
+      const msg = (e as Error).message;
+      if (/too busy|Couldn't reach/.test(msg)) throw e;
+      failed.add(op.familyId);
+      await db.query(`INSERT INTO people_errors (breeze_id, message) VALUES ($1,$2)
+        ON CONFLICT (breeze_id) DO UPDATE SET message = $2, at = now()`, [`family:${op.familyId}`, `Household: ${msg}`]);
     }
-    writes++;
   }
+  for (const id of new Set(ops.map((o) => o.familyId))) if (!failed.has(id)) await db.query("DELETE FROM people_errors WHERE breeze_id = $1", [`family:${id}`]);
   return writes;
 }

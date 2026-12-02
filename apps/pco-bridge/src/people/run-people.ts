@@ -7,11 +7,11 @@ import { listPeople, listProfileFields, getPerson } from "./breeze-people";
 import * as PCO from "./pco-people";
 import type { PcoCfg } from "../pco";
 import { defaultFieldMap, defaultValueMap, desiredFor, Desired, FieldMap, ValueMap } from "./mapping";
-import { diff, sentAtLink, applyOk, Op, SentState } from "./diff";
+import { diff, sentAtLink, applyOk, Op, SentState, emailKey, phoneKey, addressKey } from "./diff";
 import { matchPeople } from "./match-people";
 import { flagReason, holdWholeRun, Planned } from "./safety";
 import type { BreezeField, BreezePerson } from "./types";
-import { syncHouseholds } from "./households";
+import { planHouseholdOps, applyHouseholdOps, HouseholdOp } from "./households";
 
 export interface RunDeps { fetchFn?: FetchFn; sleep?: (ms: number) => Promise<void> }
 export interface PeopleRunResult { ok: boolean; error: string; changed: number; held: number; heldAll: boolean }
@@ -70,30 +70,77 @@ async function saveSent(db: Pool, breezeId: string, sent: SentState) {
   await db.query("UPDATE person_links SET sent = $2 WHERE breeze_id = $1", [breezeId, JSON.stringify(sent)]);
 }
 
-/** Applies ops in order, saving `sent` after each success so an interrupted run resumes cleanly. */
+const SUB_KEY: Record<string, (e: any) => string> = { emails: (e) => emailKey(e.address), phone_numbers: (e) => phoneKey(e.number), addresses: addressKey };
+const isRateLimit = (msg: string) => /too busy|Couldn't reach/.test(msg);
+
+/**
+ * Applies ops in order, saving `sent` after each success so an interrupted run resumes cleanly.
+ * A refused attribute doesn't block the person's other changes: a refused PATCH is retried one
+ * attribute at a time, and what still fails is reported. Before adding an email/phone/address,
+ * PCO's own copy (same address/number) is adopted instead of adding a duplicate.
+ */
 async function applyOps(db: Pool, cfg: PcoCfg, breezeId: string, pcoId: string, name: string, sent: SentState, ops: Op[], deps: RunDeps): Promise<SentState> {
+  const problems: string[] = [];
+  const current = new Map<string, Array<Record<string, any>>>();
   for (const op of ops) {
     let newId: string | undefined;
     if (op.kind === "patch") {
-      await PCO.patchPerson(cfg, pcoId, op.attrs, deps);
-      for (const [k, v] of Object.entries(op.attrs)) await logChange(db, breezeId, name, k, sent.attrs[k], v);
-    } else if (op.kind === "custom") {
-      await PCO.setFieldDatum(cfg, pcoId, op.fieldId, op.value, deps);
-      await logChange(db, breezeId, name, `custom field ${op.fieldId}`, sent.custom[op.fieldId], op.value);
-    } else if (op.kind === "add") {
-      newId = await PCO.addSub(cfg, pcoId, op.sub, op.value, deps);
-      await logChange(db, breezeId, name, `${op.sub} added`, null, op.value);
-    } else if (op.kind === "update") {
-      await PCO.patchSub(cfg, pcoId, op.sub, op.id, op.value, deps);
-      await logChange(db, breezeId, name, `${op.sub} updated`, null, op.value);
-    } else {
-      await PCO.deleteSub(cfg, pcoId, op.sub, op.id, deps);
-      await logChange(db, breezeId, name, `${op.sub} removed`, op.id, null);
+      let done: Record<string, unknown> = op.attrs;
+      try { await PCO.patchPerson(cfg, pcoId, op.attrs, deps); }
+      catch (e) {
+        if (isRateLimit((e as Error).message) || Object.keys(op.attrs).length === 1) {
+          if (isRateLimit((e as Error).message)) throw e;
+          problems.push(`${Object.keys(op.attrs)[0]}: ${(e as Error).message}`);
+          continue;
+        }
+        done = {};
+        for (const [k, v] of Object.entries(op.attrs)) {
+          try { await PCO.patchPerson(cfg, pcoId, { [k]: v }, deps); done[k] = v; }
+          catch (e2) { if (isRateLimit((e2 as Error).message)) throw e2; problems.push(`${k}: ${(e2 as Error).message}`); }
+        }
+      }
+      for (const [k, v] of Object.entries(done)) await logChange(db, breezeId, name, k, sent.attrs[k], v);
+      sent = applyOk(sent, { kind: "patch", attrs: done as Record<string, any> });
+      await saveSent(db, breezeId, sent);
+      continue;
+    }
+    try {
+      if (op.kind === "custom") {
+        await PCO.setFieldDatum(cfg, pcoId, op.fieldId, op.value, deps);
+        await logChange(db, breezeId, name, `custom field ${op.fieldId}`, sent.custom[op.fieldId], op.value);
+      } else if (op.kind === "add") {
+        if (!current.has(op.sub)) current.set(op.sub, await PCO.listSubs(cfg, pcoId, op.sub, deps));
+        const key = SUB_KEY[op.sub];
+        const owned = new Set(((sent as any)[op.sub === "phone_numbers" ? "phones" : op.sub] as any[]).map((x) => x.id));
+        const existing = current.get(op.sub)!.find((x) => !owned.has(x.id) && key(x) === key(op.value));
+        if (existing) {
+          newId = String(existing.id);
+          if (existing.primary !== (op.value as any).primary || (existing.kind !== undefined && existing.kind !== (op.value as any).kind))
+            await PCO.patchSub(cfg, pcoId, op.sub, newId, op.value, deps);
+          await logChange(db, breezeId, name, `${op.sub} matched`, null, op.value);
+        } else {
+          newId = await PCO.addSub(cfg, pcoId, op.sub, op.value, deps);
+          await logChange(db, breezeId, name, `${op.sub} added`, null, op.value);
+        }
+      } else if (op.kind === "update") {
+        await PCO.patchSub(cfg, pcoId, op.sub, op.id, op.value, deps);
+        await logChange(db, breezeId, name, `${op.sub} updated`, null, op.value);
+      } else {
+        await PCO.deleteSub(cfg, pcoId, op.sub, op.id, deps);
+        await logChange(db, breezeId, name, `${op.sub} removed`, op.id, null);
+      }
+    } catch (e) {
+      if (isRateLimit((e as Error).message)) throw e;
+      problems.push(`${op.kind === "custom" ? "custom field " + op.fieldId : op.sub}: ${(e as Error).message}`);
+      continue;
     }
     sent = applyOk(sent, op, newId);
     await saveSent(db, breezeId, sent);
   }
-  await db.query("DELETE FROM people_errors WHERE breeze_id = $1", [breezeId]);
+  if (problems.length)
+    await db.query(`INSERT INTO people_errors (breeze_id, message) VALUES ($1,$2)
+      ON CONFLICT (breeze_id) DO UPDATE SET message = $2, at = now()`, [breezeId, problems.join("; ")]);
+  else await db.query("DELETE FROM people_errors WHERE breeze_id = $1", [breezeId]);
   return sent;
 }
 
@@ -155,12 +202,17 @@ async function run(db: Pool, deps: RunDeps): Promise<PeopleRunResult> {
     if (unlinked.length || fields.some((f) => !mapped.has(f.id))) pcoPeople = await PCO.listPcoPeople(cfg.pco, deps);
   } catch (e) { return fail((e as Error).message, people.length); }
   ({ maps, values } = await loadMaps(db, fields, PCO.membershipTypes(pcoPeople)));
-  const membershipKey = maps.find((m) => m.target === "membership")?.valueKey;
-  const skipped = (p: BreezePerson) => !!membershipKey && skip.has(p.fields[membershipKey] ?? "");
+  // The status used for "never create": the membership field, else Breeze's Status field.
+  const statusKey = maps.find((m) => m.target === "membership")?.valueKey
+    ?? fields.find((f) => /^(member )?status$/i.test(f.name.trim()))?.valueKey;
+  const skipped = (p: BreezePerson) => !!statusKey && skip.has(p.fields[statusKey] ?? "");
+  const presentIds = new Set(people.map((p) => p.breezeId));
 
   if (unlinked.length) {
     const linkedPco = new Set([...links.values()].map((l) => l.pco_id));
-    const m = matchPeople(unlinked, pcoPeople, new Set(), linkedPco);
+    // Records linked to someone now missing from Breeze may belong to a re-entered person.
+    const reofferPco = new Set([...links].filter(([bid]) => !presentIds.has(bid)).map(([, l]) => l.pco_id));
+    const m = matchPeople(unlinked, pcoPeople, new Set(), linkedPco, { currentBreezeIds: presentIds, reofferPco });
     const byPco = new Map(pcoPeople.map((p) => [p.id, p]));
     const byBz = new Map(unlinked.map((p) => [p.breezeId, p]));
     for (const l of m.links) {
@@ -211,30 +263,51 @@ async function run(db: Pool, deps: RunDeps): Promise<PeopleRunResult> {
   for (const p of planned) for (const wmsg of p.want?.warnings ?? []) warnCount.set(wmsg, (warnCount.get(wmsg) ?? 0) + 1);
   await setSetting(db, "people_warnings", JSON.stringify([...warnCount].map(([m, n]) => `${m} (${n} ${n === 1 ? "person" : "people"})`)));
 
-  // 4. Hold.
+  // 4. Households are planned now so they count toward the hold. People missing from this
+  // read, or whose change is held, are never taken out of a household this run.
+  const flagged = new Map<string, string>();
+  for (const p of planned) { const r = flagReason(p, p.sent ?? null); if (r && (p.ops.length || p.create)) flagged.set(p.breezeId, r); }
+  const protect = new Set<string>(planned.filter((p) => !present.has(p.breezeId) || flagged.has(p.breezeId)).map((p) => p.pcoId!).filter(Boolean));
+  let householdOps: HouseholdOp[];
+  try { householdOps = await planHouseholdOps(db, cfg.pco, people, protect, deps); }
+  catch (e) { return fail((e as Error).message, people.length); }
+
+  // 5. Hold. A whole-run hold is released only by an approval of this same plan (or of a plan
+  // it is part of — an approved run that was interrupted carries on without asking again).
   await db.query("DELETE FROM people_held");
   const limits = { people: await intSetting(db, "people_hold_people", 50), inactive: await intSetting(db, "people_hold_inactive", 10) };
-  const wholeRun = holdWholeRun(planned, limits);
-  if (wholeRun && (await getSetting(db, "people_run_approved")) !== "1") {
+  const removals = householdOps.filter((o) => o.kind === "remove").length;
+  const wholeRun = holdWholeRun(planned, limits)
+    ?? (removals > limits.inactive ? `${removals} people would be taken out of their households at once` : null);
+  const items = [
+    ...planned.flatMap((p) => (p.create ? [`${p.breezeId}:create`] : p.ops.map((o) => `${p.breezeId}:${JSON.stringify(o)}`))),
+    ...householdOps.map((o) => `household:${JSON.stringify(o)}`),
+  ];
+  let approved: string[] = [];
+  try { approved = JSON.parse((await getSetting(db, "people_run_approved")) || "[]"); } catch { approved = []; }
+  const approvedSet = new Set(Array.isArray(approved) ? approved : []);
+  if (wholeRun && !(approvedSet.size && items.every((i) => approvedSet.has(i)))) {
     const toHold = planned.filter((p) => p.ops.length || p.create);
     await setSetting(db, "people_held_reason", wholeRun);
+    await setSetting(db, "people_held_plan", JSON.stringify(items));
     for (const p of toHold)
       await db.query("INSERT INTO people_held (breeze_id, reason, ops) VALUES ($1,$2,$3)", [p.breezeId, wholeRun, JSON.stringify(p.create ? [{ kind: "create" }] : p.ops)]);
     return finish({ ok: true, error: "", changed: 0, held: toHold.length, heldAll: true }, people.length);
   }
-  await setSetting(db, "people_run_approved", "");
   await setSetting(db, "people_held_reason", "");
 
-  // 5. Write.
+  // 6. Write. Pause takes effect between people.
+  const stillOn = async () => (await getSetting(db, "people_syncing")) === "on";
   let changed = 0, held = 0;
   for (const p of planned) {
     if (!p.ops.length && !p.create) continue;
-    const reason = flagReason(p, p.sent ?? null);
+    const reason = flagged.get(p.breezeId);
     if (reason) {
       await db.query("INSERT INTO people_held (breeze_id, reason, ops) VALUES ($1,$2,$3)", [p.breezeId, reason, JSON.stringify(p.ops)]);
       held++;
       continue;
     }
+    if (!(await stillOn())) return finish({ ok: false, error: "Paused", changed, held, heldAll: false }, people.length);
     try {
       if (p.create) await createOne(db, cfg.pco, p.person!, p.want!, deps);
       else await applyOps(db, cfg.pco, p.breezeId, p.pcoId!, p.name, p.sent!, p.ops, deps);
@@ -244,48 +317,73 @@ async function run(db: Pool, deps: RunDeps): Promise<PeopleRunResult> {
       await db.query(`INSERT INTO people_errors (breeze_id, message) VALUES ($1,$2)
         ON CONFLICT (breeze_id) DO UPDATE SET message = $2, at = now()`, [p.breezeId, msg]);
       // Rate limited: everyone after this would fail too; the next run continues.
-      if (/too busy|Couldn't reach/.test(msg)) return finish({ ok: false, error: msg, changed, held, heldAll: false }, people.length);
+      if (isRateLimit(msg)) return finish({ ok: false, error: msg, changed, held, heldAll: false }, people.length);
     }
   }
-  try { changed += await syncHouseholds(db, cfg.pco, people, deps); }
+  if (!(await stillOn())) return finish({ ok: false, error: "Paused", changed, held, heldAll: false }, people.length);
+  try { changed += await applyHouseholdOps(db, cfg.pco, householdOps, deps); }
   catch (e) { return finish({ ok: false, error: (e as Error).message, changed, held, heldAll: false }, people.length); }
+  // The approved plan is done; anything new from here on needs a fresh OK.
+  await setSetting(db, "people_run_approved", "");
   return finish({ ok: true, error: "", changed, held, heldAll: false }, people.length);
 }
 
 // ── decisions from the page ────────────────────────────────────────────────
-export async function approveRun(db: Pool): Promise<void> {
-  await setSetting(db, "people_run_approved", "1");
+/** Approves exactly the plan that was held (shown on the page), nothing added since. */
+export async function approveRun(db: Pool): Promise<{ ok: boolean; error?: string }> {
+  if (!(await getSetting(db, "people_held_reason"))) return { ok: false, error: "Nothing is waiting for approval" };
+  await setSetting(db, "people_run_approved", (await getSetting(db, "people_held_plan")) || "[]");
+  return { ok: true };
 }
 
-/** Re-reads the person from Breeze, then writes whatever is needed now — including what was held. */
+/**
+ * Approves one held person: re-reads them from Breeze and writes what's needed now. Presence
+ * comes from the last full read (Breeze still answers by id for archived people). Only while
+ * syncing is on, only for someone actually held, and never alongside a running sync.
+ */
 export async function approveHeld(db: Pool, breezeId: string, deps: RunDeps = {}): Promise<{ ok: boolean; error?: string }> {
+  if ((await getSetting(db, "people_syncing")) !== "on") return { ok: false, error: "Syncing is paused — start it first" };
+  if (!(await db.query("SELECT 1 FROM people_held WHERE breeze_id = $1", [breezeId])).rows[0]) return { ok: false, error: "Nothing is waiting for that person" };
+  if (running) return { ok: false, error: "A people sync is running — try again in a moment" };
   const cfg = await loadConfig(db);
   if (!cfg.breeze || !cfg.pco) return { ok: false, error: "Breeze or Planning Center isn't set up" };
-  const l = (await db.query("SELECT * FROM person_links WHERE breeze_id = $1", [breezeId])).rows[0];
-  if (!l) return { ok: false, error: "That person isn't linked" };
+  running = true;
   try {
-    const p = await getPerson(cfg.breeze, breezeId, deps);
-    let ops: Op[];
-    let name: string;
-    if (!p) { ops = l.sent.attrs.status === "inactive" ? [] : [{ kind: "patch", attrs: { status: "inactive" } }]; name = `${l.sent.attrs.first_name ?? ""} ${l.sent.attrs.last_name ?? ""}`.trim(); }
-    else {
+    const l = (await db.query("SELECT * FROM person_links WHERE breeze_id = $1", [breezeId])).rows[0];
+    const inRead = (await db.query("SELECT 1 FROM people_snapshot WHERE breeze_id = $1", [breezeId])).rows[0];
+    if (!inRead) {
+      if (!l) return { ok: false, error: "That person isn't in Breeze any more" };
+      const ops: Op[] = l.sent.attrs.status === "inactive" ? [] : [{ kind: "patch", attrs: { status: "inactive" } }];
+      await applyOps(db, cfg.pco, breezeId, l.pco_id, `${l.sent.attrs.first_name ?? ""} ${l.sent.attrs.last_name ?? ""}`.trim(), l.sent, ops, deps);
+    } else {
+      const p = await getPerson(cfg.breeze, breezeId, deps);
+      if (!p) return { ok: false, error: "Couldn't re-read that person from Breeze — try again" };
       const { maps, values } = await loadMaps(db, await listProfileFields(cfg.breeze, deps), []);
-      ops = diff(l.sent, desiredFor(p, maps, values));
-      name = fullName(p);
+      if (!l) await createOne(db, cfg.pco, p, desiredFor(p, maps, values), deps);
+      else await applyOps(db, cfg.pco, breezeId, l.pco_id, fullName(p), l.sent, diff(l.sent, desiredFor(p, maps, values)), deps);
     }
-    await applyOps(db, cfg.pco, breezeId, l.pco_id, name, l.sent, ops, deps);
     await db.query("DELETE FROM people_held WHERE breeze_id = $1", [breezeId]);
     return { ok: true };
   } catch (e) { return { ok: false, error: (e as Error).message }; }
+  finally { running = false; }
 }
 
-/** "Don't make this change": PCO keeps its value, and the helper stops proposing it. */
+/**
+ * "Keep Planning Center as is": PCO keeps the flagged value (the name, or the active status) and
+ * the helper stops proposing it. The person's other changes still go through on the next sync.
+ */
 export async function discardHeld(db: Pool, breezeId: string): Promise<void> {
   const h = (await db.query("SELECT * FROM people_held WHERE breeze_id = $1", [breezeId])).rows[0];
   const l = (await db.query("SELECT * FROM person_links WHERE breeze_id = $1", [breezeId])).rows[0];
   if (h && l) {
+    const keys = h.reason === "name change" ? ["first_name", "last_name"] : h.reason === "set inactive" ? ["status"] : null;
     let sent: SentState = l.sent;
-    for (const op of h.ops as Op[]) if (op.kind === "patch" || op.kind === "custom") sent = applyOk(sent, op);
+    for (const op of h.ops as Op[]) {
+      if (op.kind === "patch") {
+        const attrs = keys ? Object.fromEntries(Object.entries(op.attrs).filter(([k]) => keys.includes(k))) : op.attrs;
+        sent = applyOk(sent, { kind: "patch", attrs });
+      } else if (op.kind === "custom" && !keys) sent = applyOk(sent, op);
+    }
     await saveSent(db, breezeId, sent);
   }
   await db.query("DELETE FROM people_held WHERE breeze_id = $1", [breezeId]);
@@ -296,8 +394,9 @@ export async function resolveReview(db: Pool, breezeId: string, action: { same: 
   if ("create" in action) { await db.query("UPDATE person_review SET decided = 'create' WHERE breeze_id = $1", [breezeId]); return { ok: true }; }
   const cfg = await loadConfig(db);
   if (!cfg.breeze || !cfg.pco) return { ok: false, error: "Breeze or Planning Center isn't set up" };
-  if ((await db.query("SELECT 1 FROM person_links WHERE pco_id = $1", [action.same])).rows[0])
-    return { ok: false, error: "That Planning Center person is already linked to someone else" };
+  const other = (await db.query("SELECT breeze_id, missing_since FROM person_links WHERE pco_id = $1", [action.same])).rows[0];
+  // A record linked to someone now gone from Breeze can be taken over (a re-entered person).
+  if (other && !other.missing_since) return { ok: false, error: "That Planning Center person is already linked to someone else" };
   const snap = (await db.query("SELECT data FROM people_snapshot WHERE breeze_id = $1", [breezeId])).rows[0];
   if (!snap) return { ok: false, error: "That Breeze person isn't in the last read — sync again" };
   try {
@@ -305,6 +404,7 @@ export async function resolveReview(db: Pool, breezeId: string, action: { same: 
     if (!pco) return { ok: false, error: "That Planning Center person wasn't found" };
     const { maps, values } = await loadMaps(db, await listProfileFields(cfg.breeze, deps), []);
     const sent = sentAtLink(pco, desiredFor(snap.data, maps, values));
+    if (other) await db.query("DELETE FROM person_links WHERE breeze_id = $1", [other.breeze_id]);
     await db.query("INSERT INTO person_links (breeze_id, pco_id, sent) VALUES ($1,$2,$3)", [breezeId, action.same, JSON.stringify(sent)]);
     await db.query("DELETE FROM person_review WHERE breeze_id = $1", [breezeId]);
     return { ok: true };

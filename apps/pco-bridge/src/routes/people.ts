@@ -26,12 +26,18 @@ export async function peopleRoutes(app: FastifyInstance, opts: PeopleRouteOpts):
   });
 
   app.post("/api/people/start", async (_req, reply) => {
+    const read = (await db.query("SELECT 1 FROM people_runs WHERE ok AND read_count IS NOT NULL LIMIT 1")).rows[0];
+    if (!read) return refuse(reply, "Press Sync now first, and check Needs a look");
     const open = (await db.query("SELECT 1 FROM person_review WHERE decided IS NULL LIMIT 1")).rows[0];
     if (open) return refuse(reply, "Finish Needs a look first");
     await setSetting(db, "people_syncing", "on");
     return { ok: true };
   });
-  app.post("/api/people/pause", async () => { await setSetting(db, "people_syncing", "off"); return { ok: true }; });
+  app.post("/api/people/pause", async () => {
+    await setSetting(db, "people_syncing", "off");
+    await setSetting(db, "people_run_approved", ""); // an approval doesn't survive a pause
+    return { ok: true };
+  });
 
   app.post("/api/people/review/:id", async (req, reply) => {
     const b = (req.body ?? {}) as Record<string, unknown>;
@@ -42,7 +48,10 @@ export async function peopleRoutes(app: FastifyInstance, opts: PeopleRouteOpts):
     return r.ok ? r : refuse(reply, r.error ?? "Couldn't do that");
   });
 
-  app.post("/api/people/held/approve-run", async () => { await approveRun(db); return { ok: true }; });
+  app.post("/api/people/held/approve-run", async (_req, reply) => {
+    const r = await approveRun(db);
+    return r.ok ? r : refuse(reply, r.error ?? "Couldn't do that");
+  });
   app.post("/api/people/held/:id/approve", async (req, reply) => {
     const r = await approveHeld(db, (req.params as any).id, deps);
     return r.ok ? r : refuse(reply, r.error ?? "Couldn't do that");

@@ -130,3 +130,14 @@ export async function setHouseholdPrimary(cfg: PcoCfg, householdId: string, pers
   await write(cfg, "PATCH", `/people/v2/households/${encodeURIComponent(householdId)}`,
     { data: { type: "Household", id: householdId, relationships: { primary_contact: { data: person(personId) } } } }, deps);
 }
+
+/** One person's current emails / phone numbers / addresses, in the same shape listPcoPeople gives. */
+export async function listSubs(cfg: PcoCfg, personId: string, kind: SubKind, deps: PcoDeps = {}): Promise<Array<{ id: string } & Record<string, any>>> {
+  const { data } = await getAll(cfg, `/people/v2/people/${encodeURIComponent(personId)}/${kind}?per_page=100`, deps);
+  return data.map((e: any) => {
+    const a = e.attributes ?? {};
+    if (kind === "emails") return { id: s(e.id), address: s(a.address), primary: !!a.primary };
+    if (kind === "phone_numbers") return { id: s(e.id), number: s(a.number), kind: s(a.location).toLowerCase() || "other", primary: !!a.primary };
+    return { id: s(e.id), street: s(a.street_line_1 ?? a.street), city: s(a.city), state: s(a.state), zip: s(a.zip), kind: s(a.location).toLowerCase() || "home", primary: !!a.primary };
+  });
+}

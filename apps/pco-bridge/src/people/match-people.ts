@@ -17,16 +17,21 @@ const contacts = (p: { emails: Array<{ address: string }>; phones: Array<{ numbe
   ...p.phones.map((x) => "p:" + phoneKey(x.number)).filter((k) => k.length > 6),
 ];
 
-export function matchPeople(breeze: BreezePerson[], pco: PcoPerson[], linkedBreeze: Set<string>, linkedPco: Set<string>): PeopleMatch {
+export interface MatchOpts { currentBreezeIds?: Set<string>; reofferPco?: Set<string> }
+export function matchPeople(breeze: BreezePerson[], pco: PcoPerson[], linkedBreeze: Set<string>, linkedPco: Set<string>, opts: MatchOpts = {}): PeopleMatch {
   const out: PeopleMatch = { links: [], candidates: [], breezeOnly: [], pcoOnlyCount: 0 };
-  const freePco = pco.filter((p) => !linkedPco.has(p.id));
+  // "Stale" PCO records: linked to someone now missing from Breeze, or carrying a Breeze id
+  // that no longer exists. A re-entered person may be one of them — offer, never auto-link.
+  const stale = (p: PcoPerson) => !!opts.reofferPco?.has(p.id) ||
+    (!!p.remoteId && !!opts.currentBreezeIds && !opts.currentBreezeIds.has(p.remoteId));
+  const freePco = pco.filter((p) => !linkedPco.has(p.id) || !!opts.reofferPco?.has(p.id));
   const todo = breeze.filter((b) => !linkedBreeze.has(b.breezeId));
   const usedPco = new Set<string>();
   const offered = new Set<string>();
 
   // 1. The Breeze id the earlier import stored in remote_id.
   const byRemote = new Map<string, PcoPerson[]>();
-  for (const p of freePco) if (p.remoteId) byRemote.set(p.remoteId, [...(byRemote.get(p.remoteId) ?? []), p]);
+  for (const p of freePco) if (p.remoteId && !stale(p)) byRemote.set(p.remoteId, [...(byRemote.get(p.remoteId) ?? []), p]);
   const rest: BreezePerson[] = [];
   for (const b of todo) {
     const hits = byRemote.get(b.breezeId) ?? [];
@@ -36,7 +41,8 @@ export function matchPeople(breeze: BreezePerson[], pco: PcoPerson[], linkedBree
   }
 
   // A PCO person carrying someone's Breeze id is that someone's record, never offered by name.
-  const pool = freePco.filter((p) => !p.remoteId && !usedPco.has(p.id));
+  const pool = freePco.filter((p) => !p.remoteId && !stale(p) && !usedPco.has(p.id));
+  const offerable = freePco.filter((p) => (!p.remoteId || stale(p)) && !usedPco.has(p.id));
   // Contact values shared by several Breeze people (a family email) aren't evidence of identity.
   const owners = new Map<string, number>();
   for (const b of breeze) for (const k of new Set(contacts(b))) owners.set(k, (owners.get(k) ?? 0) + 1);
@@ -61,7 +67,7 @@ export function matchPeople(breeze: BreezePerson[], pco: PcoPerson[], linkedBree
     }
     // 3. Same last name and (same first name, or a contact value only this person has).
     const mine = own(b);
-    const near = pool.filter((p) => !usedPco.has(p.id) && normName(p.lastName) === normName(b.lastName) &&
+    const near = offerable.filter((p) => !usedPco.has(p.id) && normName(p.lastName) === normName(b.lastName) &&
       (normName(p.firstName) === normName(b.firstName) || contacts(p).some((k) => mine.has(k))));
     if (near.length) { out.candidates.push({ breezeId: b.breezeId, pcoIds: near.map((p) => p.id) }); near.forEach((p) => offered.add(p.id)); }
     else out.breezeOnly.push(b.breezeId);

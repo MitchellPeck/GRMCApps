@@ -110,3 +110,9 @@ test("saving one field before the first sync keeps the defaults for the rest", {
   assert.equal(t, "emails");
   assert.ok((await pool.query("SELECT 1 FROM value_map WHERE breeze_field_id = '1203833601' AND breeze_value = 'Member'")).rows[0]);
 });
+
+test("start refuses before a completed read", { skip: !url }, async () => {
+  const r = await post("/api/people/start");
+  assert.equal(r.statusCode, 409);
+  assert.match(r.json().error, /Sync now first/);
+});

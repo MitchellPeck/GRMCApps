@@ -69,3 +69,16 @@ test("pcoOnlyCount counts unlinked PCO people left over", () => {
   const r = matchPeople([bz("42", "Mary", "Smith")], [pc("501", "Mary", "Smith", { remote: "42" }), pc("502", "Kid", "Jones")], none, none);
   assert.equal(r.pcoOnlyCount, 1);
 });
+
+test("a re-entered person goes to candidates when their old record's Breeze id is gone", () => {
+  const r = matchPeople([bz("77", "Mary", "Smith", ["m@x.org"])], [pc("501", "Mary", "Smith", { remote: "42", emails: ["m@x.org"] })], none, none,
+    { currentBreezeIds: new Set(["77"]) });
+  assert.deepEqual(r.candidates, [{ breezeId: "77", pcoIds: ["501"] }]);
+});
+
+test("a linked record whose Breeze person is missing is offered, never auto-linked", () => {
+  const r = matchPeople([bz("77", "Mary", "Smith", ["m@x.org"])], [pc("501", "Mary", "Smith", { remote: "42", emails: ["m@x.org"] })], none, new Set(["501"]),
+    { currentBreezeIds: new Set(["77"]), reofferPco: new Set(["501"]) });
+  assert.deepEqual(r.links, []);
+  assert.deepEqual(r.candidates, [{ breezeId: "77", pcoIds: ["501"] }]);
+});

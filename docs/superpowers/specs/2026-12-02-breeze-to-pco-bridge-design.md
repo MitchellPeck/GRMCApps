@@ -562,16 +562,21 @@ PCO, so:
    membership for each Breeze status you want carried over (PCO currently uses
    Member and Guest), and list statuses never to create (e.g. Add to Newsletter).
 6. Work through **Needs a look** (Same person / Create new / Skip).
-7. **Before Start syncing, the live test:** in Breeze create a person named
-   **ZZ Test Bridge** with an email; Sync now → Needs a look → Create new; then
-   Start syncing. Confirm it appears in PCO; change its email in Breeze and
-   confirm PCO follows within one sync (this is the first real email write —
-   the probe couldn't test emails); archive it in Breeze → it waits as "set
+7. **Start syncing, then the live test on one person first.** In Breeze create
+   a person named **ZZ Test Bridge** with an email, phone and address; Sync now
+   → Needs a look → **Create new in PCO**; Start syncing; Sync now. The first
+   synced run stops with "N people would change at once" — nothing is written.
+   In "Waiting for your OK", press **Approve on ZZ Test Bridge only**: it is
+   created in PCO with its email, phone and address (the first real email
+   write — check it in PCO). Change its email in Breeze, Sync now, Approve it
+   again → PCO follows. Archive it in Breeze, Sync now → it waits as "set
    inactive" → Approve → inactive in PCO. Delete it in both systems.
-   (Alternatively run the live test after the first full sync.)
-8. **Start syncing.** The first synced run will touch many people (membership,
-   birthdates, phones, addresses) and stop with "N people would change at
-   once": read "Waiting for your OK", then **Approve all**; the next sync (or
-   Sync now) writes them. Expect several minutes for ~1,000 people (PCO's
-   rate limit); an interrupted run continues on the next one.
-9. **Pause** stops all writes at any time.
+8. **Approve all.** Read "Waiting for your OK" (membership, birthdates,
+   phones, addresses for ~1,000 people), then **Approve all**; the next sync
+   (or Sync now) writes exactly that plan — anything that changed since needs
+   a new OK. Expect several minutes (PCO's rate limit, plus a check of each
+   person's existing emails/phones/addresses so nothing is duplicated). If the
+   run is interrupted it carries on at the next sync without asking again.
+   Name changes and inactivations stay held one by one even inside an
+   approved run.
+9. **Pause** stops writes between people, and cancels a pending Approve all.

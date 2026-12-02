@@ -55,8 +55,11 @@ export function defaultValueMap(fields: BreezeField[], pcoMemberships: string[])
 
 function isoDate(v: string): string | null {
   const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(v) ?? null;
-  if (m) return `${m[3]}-${m[1].padStart(2, "0")}-${m[2].padStart(2, "0")}`;
-  return /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null;
+  const iso = m ? `${m[3]}-${m[1].padStart(2, "0")}-${m[2].padStart(2, "0")}` : /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null;
+  // A real calendar date only: 13/45/2020 would be refused by PCO and block the person's other changes.
+  if (!iso) return null;
+  const d = new Date(`${iso}T00:00:00Z`);
+  return !isNaN(d.getTime()) && d.toISOString().slice(0, 10) === iso ? iso : null;
 }
 
 function grade(v: string): number | null {
