@@ -20,11 +20,19 @@ export async function settingsRoutes(app: FastifyInstance, opts: { db: Pool; fet
     }
     if (b.horizonMonths !== undefined && !(Number.isInteger(b.horizonMonths) && (b.horizonMonths as number) >= 1 && (b.horizonMonths as number) <= 24))
       return bad("Months ahead must be 1 to 24");
+    // Keys are sent as header text: anything but printable ASCII would break the request
+    // and could end up quoted in an error message.
+    const KEYS = [["breezeApiKey", "breeze_api_key"], ["pcoAppId", "pco_app_id"], ["pcoSecret", "pco_secret"]] as const;
+    for (const [field] of KEYS) {
+      const v = b[field];
+      if (typeof v === "string" && v.trim() && !/^[\x21-\x7e]+$/.test(v.trim()))
+        return bad("Keys can't contain spaces or line breaks — paste the key on its own");
+    }
     if (b.breezeSubdomain !== undefined) await setSetting(db, "breeze_subdomain", cleanSubdomain(b.breezeSubdomain as string)!);
     if (b.timezone !== undefined) await setSetting(db, "timezone", String(b.timezone));
     if (b.horizonMonths !== undefined) await setSetting(db, "horizon_months", String(b.horizonMonths));
     // Blank secret fields mean "keep what's saved": the page never has the old value to send back.
-    for (const [field, key] of [["breezeApiKey", "breeze_api_key"], ["pcoAppId", "pco_app_id"], ["pcoSecret", "pco_secret"]] as const) {
+    for (const [field, key] of KEYS) {
       const v = b[field];
       if (typeof v === "string" && v.trim()) await setSetting(db, key, v.trim());
     }

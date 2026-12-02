@@ -5,10 +5,16 @@ export interface BreezeCfg { subdomain: string; apiKey: string }
 
 // Errors name the status only: the key must never reach a log or the page.
 async function get(cfg: BreezeCfg, path: string, fetchFn: FetchFn): Promise<any> {
-  const res = await fetchFn(`https://${cfg.subdomain}.breezechms.com${path}`, {
-    headers: { "Api-Key": cfg.apiKey },
-    signal: AbortSignal.timeout(20_000),
-  });
+  let res: Response;
+  try {
+    res = await fetchFn(`https://${cfg.subdomain}.breezechms.com${path}`, {
+      headers: { "Api-Key": cfg.apiKey },
+      signal: AbortSignal.timeout(20_000),
+    });
+  } catch {
+    // fetch's own errors can quote the header value, i.e. the key.
+    throw new Error("Couldn't reach Breeze");
+  }
   if (res.status !== 200) throw new Error(`Breeze returned ${res.status}`);
   try {
     return await res.json();

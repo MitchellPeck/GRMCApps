@@ -117,3 +117,11 @@ test("event, form and location actions answer", { skip: !url }, async () => {
   assert.equal((await app.inject({ method: "PUT", url: "/api/locations/99142", payload: { name: "Hall" } })).statusCode, 200);
   assert.deepEqual((await app.inject({ method: "GET", url: "/api/locations" })).json(), [{ id: "99142", name: "Hall" }]);
 });
+
+test("PUT settings rejects keys with spaces or control characters", { skip: !url }, async () => {
+  for (const payload of [{ breezeApiKey: "abc\ndef" }, { breezeApiKey: "abc def" }, { pcoAppId: "a\u0000b" }, { pcoSecret: "x\ty" }]) {
+    const r = await app.inject({ method: "PUT", url: "/api/settings", payload });
+    assert.equal(r.statusCode, 400, JSON.stringify(payload));
+  }
+  assert.equal(await getSetting(pool, "breeze_api_key"), "k");
+});

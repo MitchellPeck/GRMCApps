@@ -65,3 +65,10 @@ test("listForms reads active forms", async () => {
   assert.equal(forms.length, 18);
   assert.deepEqual(forms[1], { formId: "1037646", name: "2nd Annual Missions Dinner", slug: "360b902867", createdOn: "2026-08-25" });
 });
+
+test("a network-level throw never carries the key", async () => {
+  const f = (async () => { throw new TypeError('Headers.append: "SECRET-KEY\nx" is an invalid header value.'); }) as unknown as FetchFn;
+  await assert.rejects(listEvents(cfg, "0", "a", "b", f), (e: any) => {
+    assert.ok(!String(e).includes("SECRET-KEY"), String(e)); assert.match(String(e), /Couldn't reach Breeze/); return true;
+  });
+});
