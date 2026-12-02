@@ -8,6 +8,7 @@ import { statusRoutes } from "./routes/status";
 import { settingsRoutes } from "./routes/settings";
 import { peopleRoutes } from "./routes/people";
 import { runCheck } from "./run";
+import { runPeople } from "./people/run-people";
 
 const app = Fastify({ logger: true, trustProxy: true });
 
@@ -29,12 +30,26 @@ const dailyCheck = async () => {
   }
 };
 
+// People every 15 minutes (plus once 2 minutes after boot). runPeople refuses to overlap
+// itself; before "Start syncing" it only reads and matches. Logs carry counts, never names.
+const peopleClock = async () => {
+  try {
+    const r = await runPeople(pool);
+    if (r.ok) app.log.info({ changed: r.changed, held: r.held, heldAll: r.heldAll }, "pco-bridge people sync");
+    else if (!/already running/.test(r.error)) app.log.warn({ error: r.error }, "pco-bridge people sync did not finish");
+  } catch (e) {
+    app.log.error(e, "pco-bridge people sync failed");
+  }
+};
+
 async function start() {
   await ensureSchema();
   await app.listen({ host: "0.0.0.0", port: config.port });
   app.log.info(`pco-bridge listening on ${config.port}`);
   setTimeout(dailyCheck, 60_000).unref();
   setInterval(dailyCheck, 24 * 60 * 60 * 1000).unref();
+  setTimeout(peopleClock, 2 * 60_000).unref();
+  setInterval(peopleClock, 15 * 60_000).unref();
 }
 
 start().catch((err) => {

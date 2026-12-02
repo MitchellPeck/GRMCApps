@@ -541,3 +541,37 @@ Counts and shapes only (fixtures `people-*.json` hold no personal data):
   (people + primary_contact) and delete; person delete. **Refused:**
   `marital_status` ("cannot be assigned"). **Emails not verified** — PCO refused
   the `example.com` test domain; verify in the final live test.
+
+## Deploy notes (Part 2 — people)
+
+Same app, new tables only (created on boot). People data starts flowing into
+PCO, so:
+
+1. **Back up the host database** before deploying (Part 2 writes to PCO, and
+   its link table is what keeps that safe).
+2. **PCO token:** a personal access token acts as the person who made it —
+   that person needs People **editor** rights in PCO. The same token as Part 1.
+3. Deploy as usual (push `main`; auto-deploy pulls and restarts the app). No
+   `.env` change.
+4. Open **People**. A read-only sync runs within 2 minutes of boot and every
+   15 minutes after; press **Sync now** to see it immediately. Expected from
+   the probe: ~1,077 people linked by their stored Breeze id, a handful in
+   **Needs a look**, ~528 PCO-only people left alone.
+5. Check **Field mapping** (defaults: Status → Membership, Gender, Age →
+   Birthdate, Grade, Email, Phone, Address) and **Values** — choose a PCO
+   membership for each Breeze status you want carried over (PCO currently uses
+   Member and Guest), and list statuses never to create (e.g. Add to Newsletter).
+6. Work through **Needs a look** (Same person / Create new / Skip).
+7. **Before Start syncing, the live test:** in Breeze create a person named
+   **ZZ Test Bridge** with an email; Sync now → Needs a look → Create new; then
+   Start syncing. Confirm it appears in PCO; change its email in Breeze and
+   confirm PCO follows within one sync (this is the first real email write —
+   the probe couldn't test emails); archive it in Breeze → it waits as "set
+   inactive" → Approve → inactive in PCO. Delete it in both systems.
+   (Alternatively run the live test after the first full sync.)
+8. **Start syncing.** The first synced run will touch many people (membership,
+   birthdates, phones, addresses) and stop with "N people would change at
+   once": read "Waiting for your OK", then **Approve all**; the next sync (or
+   Sync now) writes them. Expect several minutes for ~1,000 people (PCO's
+   rate limit); an interrupted run continues on the next one.
+9. **Pause** stops all writes at any time.
