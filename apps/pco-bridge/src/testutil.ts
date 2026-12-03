@@ -6,7 +6,7 @@ import { SCHEMA_SQL } from "./schema";
 import { setSetting } from "./settings";
 import type { FetchFn } from "./types";
 
-export const TABLES = ["family_links", "people_runs", "people_errors", "people_changes", "people_held", "value_map", "field_map", "people_snapshot", "person_review", "person_links",
+export const TABLES = ["family_links", "people_runs", "people_errors", "person_photos", "people_changes", "people_held", "value_map", "field_map", "people_snapshot", "person_review", "person_links",
   "form_links", "not_same", "event_links", "downloads", "pco_signups", "pco_instances",
   "form_choices", "breeze_forms", "breeze_locations", "breeze_regs", "reg_links", "breeze_events", "runs", "calendar_map", "settings"];
 
@@ -71,7 +71,7 @@ export async function okRun(pool: Pool): Promise<void> {
 export function bzPerson(id: string, o: Record<string, any> = {}) {
   return {
     id, first_name: o.first ?? "Mary", force_first_name: o.first ?? "Mary", last_name: o.last ?? "Smith",
-    nick_name: o.nick ?? "", middle_name: "", maiden_name: "", path: "x",
+    nick_name: o.nick ?? "", middle_name: "", maiden_name: "", path: o.photo ?? "img/profiles/generic/blue.jpg",
     details: {
       person_id: id,
       "1203833601": o.status === undefined ? { value: "1", name: "Member" } : o.status,
@@ -114,10 +114,18 @@ export function peopleFetch(w: PeopleWorld): FetchFn {
     const url = new URL(String(u));
     const method = init?.method ?? "GET";
     const path = url.pathname;
-    const body = init?.body ? JSON.parse(init.body) : undefined;
+    const body = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
     const json = (b: any, status = 200) => new Response(status === 204 ? null : JSON.stringify(b), { status });
     const st = w.fail?.(method, path);
     if (st) return new Response(JSON.stringify({ errors: [{ title: "Nope" }] }), { status: st, headers: { "Retry-After": "0" } });
+    if (url.hostname === "files.breezechms.com") {
+      if (init?.headers) throw new Error("the Breeze key must not go to the photo host");
+      return new Response("bytes of " + path, { headers: { "Content-Type": "image/jpeg" } });
+    }
+    if (url.hostname === "upload.planningcenteronline.com") {
+      const f = init.body.get("file") as File;
+      return json({ data: [{ type: "File", id: "us4-" + (await f.text()).split("/").pop() }] }, 201);
+    }
     if (url.hostname.endsWith("breezechms.com")) {
       if (path === "/api/profile") return new Response(fixture("people-breeze-profile.json"));
       if (path === "/api/people") {

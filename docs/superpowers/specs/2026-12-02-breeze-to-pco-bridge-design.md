@@ -580,3 +580,19 @@ PCO, so:
    Name changes and inactivations stay held one by one even inside an
    approved run.
 9. **Pause** stops writes between people, and cancels a pending Approve all.
+
+## Photos (approved 2026-12-03)
+
+Breeze profile photos are copied to the linked PCO person's avatar. A separate
+pass, not part of the people plan, so hundreds of photos never trigger the
+50-person hold (considered: photos as ordinary plan changes — rejected for that
+reason).
+
+- Breeze wins: its photo replaces PCO's, including one a member chose. A photo is
+  never cleared; people with only a Breeze placeholder are left alone.
+- **Copy photos for everyone** does the first copy and turns on automatic copying
+  of new and changed photos after each sync. Only runs while syncing is on.
+- Breeze: the people list's `path`, served publicly from `files.breezechms.com`.
+  PCO: upload to `upload.planningcenteronline.com/v2/files`, then PATCH `avatar`.
+- **Not yet tried against real PCO.** After deploying, use **Copy one** on ZZ Test
+  Bridge (with a photo in Breeze) and check PCO before copying everyone.

@@ -20,6 +20,12 @@ function role(name: string): BreezePerson["familyRole"] {
   return "other";
 }
 
+/** The path of an uploaded photo, or null for Breeze's generic placeholders. */
+export function photoPath(v: unknown): string | null {
+  const p = str(v);
+  return /^img\/profiles\/(?!generic\/)[\w./-]+$/.test(p) && !p.includes("..") ? p : null;
+}
+
 export function parsePerson(raw: any): BreezePerson {
   if (!raw || raw.id === undefined || raw.id === null || raw.id === "") throw new Error("Breeze returned a person without an id");
   const id = String(raw.id);
@@ -62,6 +68,7 @@ export function parsePerson(raw: any): BreezePerson {
     familyId,
     familyRole: familyId ? (mine ? role(str(mine.role_name)) : "other") : null,
     fields, emails, phones, addresses,
+    photo: photoPath(raw.path),
   };
 }
 

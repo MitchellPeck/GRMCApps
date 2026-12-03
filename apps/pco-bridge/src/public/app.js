@@ -245,7 +245,7 @@ function switchTab(id) {
   if (id === 'todo') loadStatus();
   if (id === 'calendars') { loadCalendars(); loadLocations(); }
   if (id === 'settings') loadSettings();
-  if (id === 'people') { loadPeople(); loadMembership(); loadFieldMap(); }
+  if (id === 'people') { loadPeople(); loadMembership(); loadPhotos(); loadFieldMap(); }
 }
 document.querySelectorAll('.tab').forEach(function (t) { t.addEventListener('click', function () { switchTab(t.dataset.tab); }); });
 // Open a tab from the address (e.g. #people) so it can be bookmarked.
@@ -360,6 +360,36 @@ async function saveMs(b, andUpdate) {
 }
 document.getElementById('ms-update').addEventListener('click', function () { saveMs(this, true); });
 document.getElementById('ms-save').addEventListener('click', function () { saveMs(this, false); });
+
+// Photos
+var phTimer; // var for the same reason as msTimer
+async function loadPhotos() {
+  clearTimeout(phTimer);
+  let v;
+  const msg = document.getElementById('ph-msg'), sel = document.getElementById('ph-one');
+  try { v = await api('/api/people/photos'); } catch (e) { msg.innerHTML = '<div class="alert alert-err">' + esc(e.message) + '</div>'; return; }
+  const p = v.progress, was = sel.value;
+  if (document.activeElement !== sel)
+    sel.innerHTML = v.people.map(function (x) { return '<option value="' + esc(x.breezeId) + '"' + (x.breezeId === was ? ' selected' : '') + '>' + esc(x.name) + '</option>'; }).join('');
+  let html = '<b>' + v.copied + ' of ' + v.withPhoto + '</b> Breeze photos copied' + (v.on ? ' · new and changed photos copy automatically' : '');
+  if (p && p.running) html += '<br>Copying… ' + p.done + ' of ' + p.total;
+  else if (p && p.error) html += '<br>Stopped: ' + esc(p.error);
+  if (v.failed.length) html += '<details><summary>' + v.failed.length + ' couldn\'t be copied</summary>' + v.failed.map(function (f) { return esc(f.name) + ': ' + esc(f.error); }).join('<br>') + '</details>';
+  msg.innerHTML = '<div class="alert ' + (v.failed.length || (p && p.error) ? 'alert-warn' : 'alert-info') + '">' + html + '</div>';
+  if (p && p.running) phTimer = setTimeout(loadPhotos, 2000);
+}
+async function copyPhotos(b, body) {
+  setBtn(b, true, 'Starting…');
+  try { await api('/api/people/photos/copy', { method: 'POST', body: body }); } catch (e) { toast(e.message); }
+  setBtn(b, false); loadPhotos();
+}
+document.getElementById('ph-copy1').addEventListener('click', function () {
+  const id = document.getElementById('ph-one').value;
+  if (id) copyPhotos(this, { one: id }); else toast('Nobody linked has a photo in Breeze yet');
+});
+document.getElementById('ph-all').addEventListener('click', function () {
+  if (confirm('Copy every Breeze photo to Planning Center? This replaces the photos there, including ones people chose themselves.')) copyPhotos(this, { everyone: true });
+});
 
 // Field mapping
 let fieldData = null;

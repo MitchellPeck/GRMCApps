@@ -158,6 +158,17 @@ CREATE TABLE IF NOT EXISTS people_changes (
   to_value   text
 );
 
+-- The Breeze photo last tried for each person; a new photo in Breeze has a new path.
+CREATE TABLE IF NOT EXISTS person_photos (
+  breeze_id text PRIMARY KEY,
+  pco_id    text NOT NULL,
+  path      text NOT NULL,
+  ok        boolean NOT NULL,
+  error     text NOT NULL DEFAULT '',
+  tries     integer NOT NULL DEFAULT 1,
+  at        timestamptz NOT NULL DEFAULT now()
+);
+
 CREATE TABLE IF NOT EXISTS people_errors (
   breeze_id text PRIMARY KEY,
   at        timestamptz NOT NULL DEFAULT now(),

@@ -75,6 +75,15 @@ export async function patchPerson(cfg: PcoCfg, id: string, attrs: Record<string,
     throw new Error(`Planning Center didn't keep "${attrs.membership}" — add it to the membership types in Planning Center first`);
 }
 
+/** Uploads a file for use in a later write (PCO keeps it for an hour) and returns its id. */
+export async function uploadFile(cfg: PcoCfg, file: File, deps: PcoDeps = {}): Promise<string> {
+  const form = new FormData();
+  form.append("file", file);
+  const id = s((await write(cfg, "POST", "https://upload.planningcenteronline.com/v2/files", form, deps))?.data?.[0]?.id);
+  if (!id) throw new Error("Planning Center didn't accept the photo");
+  return id;
+}
+
 function subAttrs(kind: SubKind, v: any): Record<string, unknown> {
   if (kind === "emails") return { address: v.address, location: "Home", primary: !!v.primary };
   if (kind === "phone_numbers") return { number: v.number, location: cap(v.kind), primary: !!v.primary };

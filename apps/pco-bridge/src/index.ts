@@ -9,6 +9,7 @@ import { settingsRoutes } from "./routes/settings";
 import { peopleRoutes } from "./routes/people";
 import { runCheck } from "./run";
 import { runPeople } from "./people/run-people";
+import { startPhotos } from "./people/photos";
 
 const app = Fastify({ logger: true, trustProxy: true });
 
@@ -35,6 +36,7 @@ const dailyCheck = async () => {
 const peopleClock = async () => {
   try {
     const r = await runPeople(pool);
+    if (r.ok) await startPhotos(pool, { auto: true });
     if (r.ok) app.log.info({ changed: r.changed, held: r.held, heldAll: r.heldAll }, "pco-bridge people sync");
     else if (!/already running/.test(r.error)) app.log.warn({ error: r.error }, "pco-bridge people sync did not finish");
   } catch (e) {

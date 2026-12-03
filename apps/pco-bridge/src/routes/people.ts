@@ -7,6 +7,7 @@ import { runPeople, approveHeld, discardHeld, approveRun, resolveReview } from "
 import { listProfileFields } from "../people/breeze-people";
 import { listFieldDefinitions, listPcoPeople, membershipTypes } from "../people/pco-people";
 import { membershipView, saveMembership, startMembershipUpdate, membershipProgress } from "../people/membership";
+import { photosView, startPhotos } from "../people/photos";
 import { ATTR_TARGETS, defaultFieldMap, validTarget } from "../people/mapping";
 
 export interface PeopleRouteOpts { db: Pool; fetchFn?: FetchFn; sleep?: (ms: number) => Promise<void> }
@@ -23,6 +24,7 @@ export async function peopleRoutes(app: FastifyInstance, opts: PeopleRouteOpts):
 
   app.post("/api/people/sync", async (_req, reply) => {
     const r = await runPeople(db, deps);
+    if (r.ok) await startPhotos(db, { auto: true }, deps); // carries on in the background
     return !r.ok && /already running/.test(r.error) ? refuse(reply, r.error) : r;
   });
 
@@ -137,6 +139,14 @@ export async function peopleRoutes(app: FastifyInstance, opts: PeopleRouteOpts):
     return r.ok ? { ok: true } : refuse(reply, r.error ?? "Couldn't do that");
   });
   app.get("/api/people/membership/progress", async () => ({ progress: membershipProgress() }));
+
+  app.get("/api/people/photos", async () => photosView(db));
+  app.post("/api/people/photos/copy", async (req, reply) => {
+    const b = (req.body ?? {}) as Record<string, unknown>;
+    if (b.everyone !== true && !(str(b.one) && b.one)) return bad(reply, "Choose a person, or everyone");
+    const r = await startPhotos(db, b.everyone === true ? { everyone: true } : { one: b.one as string }, deps);
+    return r.ok ? { ok: true } : refuse(reply, r.error ?? "Couldn't do that");
+  });
 
   app.get("/api/people/skip-statuses", async () => {
     try { const v = JSON.parse((await getSetting(db, "people_skip_statuses")) || "[]"); return Array.isArray(v) ? v : []; } catch { return []; }

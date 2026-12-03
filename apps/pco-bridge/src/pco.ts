@@ -20,12 +20,13 @@ export async function request(
   const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   const auth = "Basic " + Buffer.from(`${cfg.appId}:${cfg.secret}`).toString("base64");
   const headers: Record<string, string> = { Authorization: auth };
-  if (body !== undefined) headers["Content-Type"] = "application/json";
+  const form = body instanceof FormData; // fetch sets its own content type for a file upload
+  if (body !== undefined && !form) headers["Content-Type"] = "application/json";
   for (let busy = 0; ; ) {
     let res: Response;
     try {
       res = await fetchFn(url.startsWith("http") ? url : BASE + url, {
-        method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(20_000),
+        method, headers, body: form ? (body as FormData) : body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(form ? 60_000 : 20_000),
       });
     } catch {
       throw new Error("Couldn't reach Planning Center");

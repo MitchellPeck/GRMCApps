@@ -16,6 +16,8 @@ export interface BreezePerson {
   emails: Email[];
   phones: Phone[];
   addresses: Address[];
+  /** Path on Breeze's file host; null when Breeze shows a placeholder. */
+  photo?: string | null;
 }
 
 /** valueKey: where the value lives in BreezePerson.fields (the field id, or "date"/"grade" for those types). */
