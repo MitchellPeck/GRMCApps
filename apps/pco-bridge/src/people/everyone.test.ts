@@ -81,24 +81,23 @@ test("without saved rules the sync never touches child", { skip: !url }, async (
   assert.ok(!w.writes.some((x) => "child" in (x.body?.data?.attributes ?? {})));
 });
 
-test("birthdays: wrong ones are replaced, and people without one in Breeze get back what they had", { skip: !url }, async () => {
-  // What the bug left behind: Date Added written as everyone's birthday.
-  for (const [bid, pid, was] of [["42", "501", "1960-04-02"], ["43", "502", null], ["44", "503", "1950-01-01"]]) {
-    w.pco.get(pid!).attributes.birthdate = "2026-09-30";
-    await pool.query("UPDATE person_links SET sent = jsonb_set(sent, '{attrs,birthdate}', '\"2026-09-30\"') WHERE breeze_id = $1", [bid]);
-    await pool.query("INSERT INTO people_changes (breeze_id, name, what, from_value, to_value) VALUES ($1,'x','birthdate',$2,'2026-09-30')", [bid, was]);
-  }
+test("birthdays: match Breeze, and are removed for people who have none there", { skip: !url }, async () => {
+  // Wrong however they got there: no change log, and not what the helper last sent.
+  for (const id of ["501", "502", "503"]) w.pco.get(id).attributes.birthdate = "2026-09-30";
   assert.deepEqual([(await birthdayView(pool, deps())).count, (await birthdayView(pool, deps())).examples[0].birthday], [2, "2018-03-04"]);
-  await go("birthdate");
-  assert.deepEqual(["501", "502", "503"].map((id) => attr(id, "birthdate")), ["1960-04-02", "2018-03-04", "1950-01-01"]);
+  const p = await go("birthdate");
+  assert.deepEqual(["501", "502", "503"].map((id) => attr(id, "birthdate")), ["1960-04-02", "2018-03-04", null]);
+  assert.deepEqual([p.updated, p.removed], [3, 1]);
+  // The old value stays in the change log.
+  assert.equal((await pool.query("SELECT from_value FROM people_changes WHERE breeze_id = '44' AND what = 'birthdate'")).rows[0].from_value, "2026-09-30");
   assert.equal((await go("birthdate")).updated, 0);
   await runPeople(pool, deps());
-  assert.equal(attr("503", "birthdate"), "1950-01-01");
+  assert.equal(attr("503", "birthdate") ?? null, null);
 });
 
-test("birthdays: one corrected by hand in Planning Center isn't undone", { skip: !url }, async () => {
-  await pool.query("INSERT INTO people_changes (breeze_id, name, what, from_value, to_value) VALUES ('44','x','birthdate',NULL,'2026-09-30')");
-  await pool.query("UPDATE person_links SET sent = jsonb_set(sent, '{attrs,birthdate}', '\"2026-09-30\"') WHERE breeze_id = '44'");
+test("birthdays: one Breeze has but can't be read as a date is left alone", { skip: !url }, async () => {
+  w.breeze[2] = bzPerson("44", { first: "Ann", birth: "sometime" });
+  await runPeople(pool, deps());
   await go("birthdate");
   assert.equal(attr("503", "birthdate"), "1950-01-01");
 });

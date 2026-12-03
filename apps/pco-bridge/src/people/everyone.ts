@@ -20,6 +20,7 @@ export interface Progress {
   unmapped: number; // nothing to set for them
   missing: number;  // linked, but PCO no longer has that person
   roles: number;    // household roles corrected (child only)
+  removed: number;  // of updated: birthdays taken out (birthdate only)
   problems: string[]; error: string;
 }
 
@@ -52,7 +53,7 @@ export async function startUpdate(db: Pool, kind: Kind, deps: RunDeps = {}): Pro
     }
   } catch (e) { return no((e as Error).message); }
   if (!lockPeople()) return no("A people sync is running — try again in a few minutes");
-  const p: Progress = { running: true, total: 0, checked: 0, updated: 0, already: 0, unmapped: 0, missing: 0, roles: 0, problems: [], error: "" };
+  const p: Progress = { running: true, total: 0, checked: 0, updated: 0, already: 0, unmapped: 0, missing: 0, roles: 0, removed: 0, problems: [], error: "" };
   progress[kind] = p;
   const done = update(db, cfg, kind, p, deps)
     .catch((e) => { p.error = (e as Error).message; })
@@ -78,22 +79,14 @@ export async function birthdayView(db: Pool, deps: RunDeps = {}): Promise<{ coun
   return { count: withB.length, total: rows.length, examples: withB.slice(0, 5) };
 }
 
-/**
- * The helper once wrote another date as the birthday. For people with no birthday in Breeze,
- * that wrong value is replaced by what PCO had before (from the change log), if it is still there.
- */
-async function birthdaysBefore(db: Pool): Promise<Map<string, string | null>> {
-  const out = new Map<string, string | null>();
-  for (const r of (await db.query("SELECT breeze_id, what, from_value FROM people_changes WHERE what IN ('birthdate', 'created in Planning Center') ORDER BY id")).rows)
-    if (!out.has(r.breeze_id)) out.set(r.breeze_id, r.what === "birthdate" ? r.from_value : null);
-  return out;
-}
-
 async function update(db: Pool, cfg: { breeze: any; pco: PcoCfg }, kind: Kind, p: Progress, deps: RunDeps): Promise<void> {
   const fields = await listProfileFields(cfg.breeze, deps);
   const pco = new Map((await PCO.listPcoPeople(cfg.pco, deps)).map((x) => [x.id, x]));
   const { maps, values } = await loadMaps(db, fields, PCO.membershipTypes([...pco.values()]));
-  const before = kind === "birthdate" ? await birthdaysBefore(db) : new Map<string, string | null>();
+  // No birthday in Breeze means none in PCO: what's there came from the wrong date. One that Breeze
+  // has but that isn't readable as a date is left alone.
+  const birthKeys = maps.filter((m) => m.target === "attr:birthdate").flatMap((m) => [m.valueKey, m.breezeFieldId]);
+  const noBirthday = (b: BreezePerson) => birthKeys.every((k) => ["", "0000-00-00"].includes((b.fields[k] ?? "").trim()));
   const rows: Array<{ breeze_id: string; pco_id: string; sent: SentState; data: BreezePerson }> =
     (await db.query("SELECT l.breeze_id, l.pco_id, l.sent, s.data FROM person_links l JOIN people_snapshot s USING (breeze_id) ORDER BY l.breeze_id")).rows;
   p.total = rows.length;
@@ -112,8 +105,7 @@ async function update(db: Pool, cfg: { breeze: any; pco: PcoCfg }, kind: Kind, p
     const now = pco.get(r.pco_id);
     const want: Desired["attrs"] = desiredFor(r.data, maps, values).attrs;
     let value: AttrValue | undefined = want[kind];
-    if (kind === "birthdate" && value === undefined && now && before.has(r.breeze_id) &&
-        now.attrs.birthdate && norm(now.attrs.birthdate) === norm(r.sent.attrs.birthdate)) value = before.get(r.breeze_id)!;
+    if (kind === "birthdate" && value === undefined && noBirthday(r.data)) value = null;
     if (value === undefined) { p.unmapped++; continue; }
     if (!now) { p.missing++; continue; }
     const attrs = { [kind]: value };
@@ -124,6 +116,7 @@ async function update(db: Pool, cfg: { breeze: any; pco: PcoCfg }, kind: Kind, p
       catch (e) { problem(e); continue; }
       await logChange(db, r.breeze_id, `${r.data.firstName} ${r.data.lastName}`.trim(), kind, had, value ?? "(blank)");
       p.updated++;
+      if (kind === "birthdate" && value === null) p.removed++;
     } else p.already++;
     const sent = applyOk(r.sent, { kind: "patch", attrs });
     if (differs || norm(r.sent.attrs[kind]) !== norm(value)) await saveSent(db, r.breeze_id, sent);

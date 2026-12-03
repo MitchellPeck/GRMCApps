@@ -602,8 +602,8 @@ reason).
 - **Birthday bug:** `details.date` is Breeze's copy of some date field (Date Added),
   not the birthday; it was written to PCO as everyone's birthdate. The birthday is
   `details.birthdate` (Breeze names the field "Age"). "Fix everyone's birthday"
-  repairs PCO; people with no birthday in Breeze get back what PCO had before. A
-  blank birthday in Breeze no longer clears PCO's.
+  makes PCO match Breeze, removing the PCO birthday of people who have none in Breeze
+  (the old value stays in `people_changes`). The regular sync never clears a birthday.
 - **Adult/child:** user-defined rules (Breeze field is value → child/adult, first
   match wins) set PCO `child` and the household role. Nothing is set until saved.
 - **Households:** one the earlier import made is now reused when it holds at least

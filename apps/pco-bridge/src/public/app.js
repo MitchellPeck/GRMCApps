@@ -344,8 +344,8 @@ async function showUpdate(kind, id) {
   const n = function (c, t) { return c ? '<br>' + c + ' ' + t : ''; };
   const head = p.running ? 'Updating… ' + p.checked + ' of ' + p.total + ' checked' : p.error ? 'Stopped: ' + esc(p.error) + '. Press the button again to continue.' : p.problems.length ? 'Finished, but some weren\'t accepted.' : 'Finished.';
   document.getElementById(id).innerHTML = '<div class="alert ' + (p.error || p.problems.length ? 'alert-warn' : 'alert-info') + '">' + head +
-    '<br>' + p.updated + ' changed, ' + p.already + ' already correct' + n(p.roles, 'household roles corrected') +
-    n(p.unmapped, { membership: 'left unchanged (no membership chosen for their status)', birthdate: 'left unchanged (no birthday in Breeze)', child: 'left unchanged' }[kind]) +
+    '<br>' + p.updated + ' changed, ' + p.already + ' already correct' + n(p.removed, 'of those had their birthday removed (none in Breeze)') + n(p.roles, 'household roles corrected') +
+    n(p.unmapped, { membership: 'left unchanged (no membership chosen for their status)', birthdate: 'left unchanged (Breeze\'s birthday isn\'t a date)', child: 'left unchanged' }[kind]) +
     n(p.missing, 'no longer in Planning Center') + p.problems.map(function (x) { return '<br>' + esc(x); }).join('') + '</div>';
   if (p.running) upTimers[kind] = setTimeout(function () { showUpdate(kind, id); }, 2000);
 }
@@ -364,16 +364,19 @@ document.getElementById('ms-update').addEventListener('click', function () { sav
 document.getElementById('ms-save').addEventListener('click', function () { saveMs(this, false); });
 
 // Birthdays
+var bdData;
 async function loadBirthdays() {
   const el = document.getElementById('bd-list');
   showUpdate('birthdate', 'bd-msg');
   let v;
   try { v = await api('/api/people/birthdays'); } catch (e) { el.innerHTML = '<div class="alert alert-err">' + esc(e.message) + '</div>'; return; }
+  bdData = v;
   el.innerHTML = '<p><b>' + v.count + ' of ' + v.total + '</b> people have a birthday in Breeze.</p>' +
     v.examples.map(function (x) { return '<div>' + esc(x.name) + ': ' + esc(x.birthday.replace(/^(\d+)-0?(\d+)-0?(\d+)$/, '$2/$3/$1')) + '</div>'; }).join('');
 }
 document.getElementById('bd-update').addEventListener('click', async function () {
-  if (!confirm('Set everyone\'s Planning Center birthday from Breeze?')) return;
+  if (!bdData) return;
+  if (!confirm('Set ' + bdData.count + ' birthdays from Breeze, and remove the Planning Center birthday of the other ' + (bdData.total - bdData.count) + ' people, who have none in Breeze?')) return;
   setBtn(this, true, 'Starting…');
   try { await api('/api/people/update/birthdate', { method: 'POST' }); showUpdate('birthdate', 'bd-msg'); } catch (e) { toast(e.message); }
   setBtn(this, false);

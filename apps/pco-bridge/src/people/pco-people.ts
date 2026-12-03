@@ -81,6 +81,8 @@ export async function patchPerson(cfg: PcoCfg, id: string, attrs: Record<string,
   if (!saved) return;
   if (attrs.membership && "membership" in saved && s(saved.membership).toLowerCase() !== s(attrs.membership).toLowerCase())
     throw new Error(`Planning Center didn't keep "${attrs.membership}" — add it to the membership types in Planning Center first`);
+  if ("birthdate" in attrs && "birthdate" in saved && s(saved.birthdate) !== s(attrs.birthdate))
+    throw new Error(attrs.birthdate ? "Planning Center didn't keep the birthday" : "Planning Center didn't remove the birthday");
   if ("child" in attrs && "child" in saved && !!saved.child !== !!attrs.child)
     throw new Error(`Planning Center didn't keep ${attrs.child ? "child" : "adult"}`);
 }
