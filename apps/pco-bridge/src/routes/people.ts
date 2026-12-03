@@ -10,6 +10,7 @@ import { membershipView, saveMembership } from "../people/membership";
 import { KINDS, startUpdate, updateProgress, birthdayView } from "../people/everyone";
 import { groupsView, saveGroups, validGroups } from "../people/groups";
 import { photosView, startPhotos } from "../people/photos";
+import { duplicatesView, keepBoth, mergeProgress, startMerge, validPairs } from "../people/duplicates";
 import { ATTR_TARGETS, defaultFieldMap, validTarget } from "../people/mapping";
 
 export interface PeopleRouteOpts { db: Pool; fetchFn?: FetchFn; sleep?: (ms: number) => Promise<void> }
@@ -153,6 +154,23 @@ export async function peopleRoutes(app: FastifyInstance, opts: PeopleRouteOpts):
   app.put("/api/people/groups", async (req, reply) => {
     if (!validGroups(req.body)) return bad(reply, "Each rule needs a field, a value and child or adult");
     await saveGroups(db, req.body);
+    return { ok: true };
+  });
+
+  app.get("/api/people/households/duplicates", async (_req, reply) => {
+    try { return await duplicatesView(db, deps); } catch (e) { return refuse(reply, (e as Error).message); }
+  });
+  app.get("/api/people/households/merge", async () => ({ progress: mergeProgress() }));
+  app.post("/api/people/households/merge", async (req, reply) => {
+    const pairs = (req.body as any)?.pairs;
+    if (!validPairs(pairs)) return bad(reply, "Press Find duplicates again");
+    const r = await startMerge(db, pairs, deps);
+    return r.ok ? { ok: true } : refuse(reply, r.error ?? "Couldn't do that");
+  });
+  app.post("/api/people/households/distinct", async (req, reply) => {
+    const { keep, dup } = (req.body ?? {}) as any;
+    if (!validPairs([{ keep, dup }])) return bad(reply, "Unknown household");
+    await keepBoth(db, keep, dup);
     return { ok: true };
   });
 

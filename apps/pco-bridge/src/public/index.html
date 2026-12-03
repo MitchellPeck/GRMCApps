@@ -71,6 +71,16 @@
       </div>
     </div>
     <div class="card">
+      <div class="ct">Duplicate households</div>
+      <p class="muted">Finds Planning Center households with the same name or the same people. Merging puts everyone in one household and deletes the other. Nobody's profile is deleted.</p>
+      <div id="dh-list"></div>
+      <div id="dh-msg"></div>
+      <div class="btn-row">
+        <button class="btn btn-primary" id="dh-all" data-default="Merge all exact duplicates" hidden>Merge all exact duplicates</button>
+        <button class="btn btn-secondary" id="dh-find" data-default="Find duplicates">Find duplicates</button>
+      </div>
+    </div>
+    <div class="card">
       <div class="ct">Photos</div>
       <p class="muted">Copies profile photos from Breeze, replacing the photo in Planning Center. People with no photo in Breeze keep the one they have. After "Copy photos for everyone", new and changed photos copy over with each sync.</p>
       <div id="ph-msg"><div class="empty">Loading&hellip;</div></div>

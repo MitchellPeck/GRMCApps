@@ -174,6 +174,9 @@ export function peopleFetch(w: PeopleWorld): FetchFn {
     }
     m = /^\/people\/v2\/field_data\/(\w+)$/.exec(path);
     if (m) return json({ data: {} }, method === "DELETE" ? 204 : 200);
+    if (path === "/people/v2/households" && method === "GET")
+      return json({ data: [...w.households].map(([hid, h]) => ({ type: "Household", id: hid, attributes: { name: h.name }, relationships: { people: { data: h.members.map((x) => ({ type: "Person", id: x })) } } })),
+        included: [...w.pco.values()].map((p) => ({ type: "Person", id: p.id, attributes: p.attributes })), links: {} });
     if (path === "/people/v2/households" && method === "POST") {
       const nid = id();
       w.households.set(nid, { name: body.data.attributes.name, members: body.data.relationships.people.data.map((x: any) => x.id), primary: body.data.relationships.primary_contact.data.id });
@@ -184,9 +187,14 @@ export function peopleFetch(w: PeopleWorld): FetchFn {
       const h = w.households.get(m[1])!;
       if (path.endsWith("household_memberships") && method === "GET")
         return json({ data: h.members.map((pid) => ({ id: "hm" + pid, attributes: { household_role: h.roles?.[pid] ?? "adult" }, relationships: { person: { data: { id: pid } } } })), links: {} });
-      if (path.endsWith("household_memberships") && method === "POST") { h.members.push(body.data.relationships.person.data.id); return json({ data: {} }, 201); }
+      if (path.endsWith("household_memberships") && method === "POST") {
+        const pid = body.data.relationships.person.data.id, role = body.data.attributes?.household_role;
+        h.members.push(pid);
+        if (role) h.roles = { ...h.roles, [pid]: role };
+        return json({ data: {} }, 201); }
       if (m[2] && method === "DELETE") { h.members = h.members.filter((pid) => "hm" + pid !== m![2]); return json(null, 204); }
       if (m[2] && method === "PATCH") { h.roles = { ...h.roles, [m[2].slice(2)]: body.data.attributes.household_role }; return json({ data: {} }); }
+      if (method === "DELETE") { w.households.delete(m[1]); return json(null, 204); }
       if (method === "PATCH") { h.primary = body.data.relationships.primary_contact.data.id; return json({ data: {} }); }
     }
     throw new Error(`unexpected PCO ${method} ${path}`);

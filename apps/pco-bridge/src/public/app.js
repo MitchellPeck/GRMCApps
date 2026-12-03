@@ -245,7 +245,7 @@ function switchTab(id) {
   if (id === 'todo') loadStatus();
   if (id === 'calendars') { loadCalendars(); loadLocations(); }
   if (id === 'settings') loadSettings();
-  if (id === 'people') { loadPeople(); upTimers = upTimers || {}; loadMembership(); loadBirthdays(); loadGroups(); loadPhotos(); loadFieldMap(); }
+  if (id === 'people') { loadPeople(); upTimers = upTimers || {}; loadMembership(); loadBirthdays(); loadGroups(); showMerge(); loadPhotos(); loadFieldMap(); }
 }
 document.querySelectorAll('.tab').forEach(function (t) { t.addEventListener('click', function () { switchTab(t.dataset.tab); }); });
 // Open a tab from the address (e.g. #people) so it can be bookmarked.
@@ -437,6 +437,57 @@ async function saveGr(b, andUpdate) {
 }
 document.getElementById('gr-update').addEventListener('click', function () { saveGr(this, true); });
 document.getElementById('gr-save').addEventListener('click', function () { saveGr(this, false); });
+
+// Duplicate households
+var dhData;
+async function showMerge() {
+  clearTimeout(upTimers.merge);
+  let p;
+  try { p = (await api('/api/people/households/merge')).progress; } catch (e) { upTimers.merge = setTimeout(showMerge, 5000); return; }
+  if (!p) return;
+  document.getElementById('dh-msg').innerHTML = '<div class="alert ' + (p.error || p.problems.length ? 'alert-warn' : 'alert-info') + '">' +
+    (p.running ? 'Merging… ' : p.error ? 'Stopped: ' + esc(p.error) + '. ' : 'Finished. ') + p.merged + ' of ' + p.total + ' merged' + p.problems.map(function (x) { return '<br>' + esc(x); }).join('') + '</div>';
+  if (p.running) { upTimers.merge = setTimeout(showMerge, 2000); dhData = dhData || true; } else if (dhData) findDup(); // show what's left
+}
+async function findDup() {
+  const b = document.getElementById('dh-find'), el = document.getElementById('dh-list');
+  setBtn(b, true, 'Looking…');
+  try { dhData = await api('/api/people/households/duplicates'); drawDup(); } catch (e) { el.innerHTML = '<div class="alert alert-err">' + esc(e.message) + '</div>'; }
+  setBtn(b, false);
+}
+function drawDup() {
+  const who = function (h) { return '<b>' + esc(h.name || 'Unnamed household') + '</b>: ' + h.members.map(function (m) { return esc(m.name); }).join(', '); };
+  const rows = function (kind) {
+    return dhData[kind].map(function (p, i) {
+      return '<div class="item"><div class="what">Keep ' + who(p.keep) + '<small>Merge in ' + who(p.dup) + '</small></div><div class="acts">' +
+        '<button class="btn btn-primary btn-sm" data-dhmerge="' + i + '" data-kind="' + kind + '" data-default="Merge">Merge</button>' +
+        '<button class="btn btn-secondary btn-sm" data-dhboth="' + i + '" data-kind="' + kind + '" data-default="Keep both">Keep both</button></div></div>';
+    }).join('');
+  };
+  const e = dhData.exact.length, m = dhData.possible.length;
+  document.getElementById('dh-list').innerHTML = !e && !m ? '<div class="empty">No duplicate households found.</div>' :
+    (e ? '<details open><summary><b>' + e + ' exact</b> (everyone in the duplicate is already in the one being kept)</summary>' + rows('exact') + '</details>' : '') +
+    (m ? '<details open><summary><b>' + m + ' to check</b> (some people in common; could be right, like a child with two homes)</summary>' + rows('possible') + '</details>' : '');
+  document.getElementById('dh-all').hidden = !e;
+}
+async function mergeDup(b, pairs) {
+  setBtn(b, true, 'Starting…');
+  try {
+    await api('/api/people/households/merge', { method: 'POST', body: { pairs: pairs.map(function (p) { return { keep: p.keep.id, dup: p.dup.id }; }) } });
+    showMerge();
+  } catch (e) { toast(e.message); }
+  setBtn(b, false);
+}
+document.getElementById('dh-find').addEventListener('click', findDup);
+document.getElementById('dh-all').addEventListener('click', function () {
+  if (confirm('Merge ' + dhData.exact.length + ' duplicate household' + (dhData.exact.length === 1 ? '' : 's') + '? Each duplicate is deleted from Planning Center.')) mergeDup(this, dhData.exact);
+});
+document.getElementById('dh-list').addEventListener('click', async function (ev) {
+  const b = ev.target.closest('button'); if (!b) return;
+  const p = dhData[b.dataset.kind][Number(b.dataset.dhmerge || b.dataset.dhboth)];
+  if (b.dataset.dhmerge) { if (confirm('Merge these two households? The duplicate is deleted from Planning Center.')) mergeDup(b, [p]); return; }
+  try { await api('/api/people/households/distinct', { method: 'POST', body: { keep: p.keep.id, dup: p.dup.id } }); findDup(); } catch (e) { toast(e.message); }
+});
 
 // Photos
 var phTimer; // var for the same reason as upTimers

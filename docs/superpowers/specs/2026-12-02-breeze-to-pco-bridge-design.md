@@ -612,3 +612,8 @@ reason).
 - **Household adults:** rules give Adult, Other adult or Child and can use any Breeze
   field, age included. Adult is always PCO's `parent_guardian`. Roles not yet written are kept in `people_roles_due` and retried. Household
   adults come first when choosing a primary contact.
+- **Duplicate households:** found by name and shared members. Exact ones (same name and
+  everyone already in the kept household, or the very same people) can be merged all at
+  once; the rest one by one, or "Keep both". A duplicate is deleted only after PCO shows
+  everyone in the kept household. The sync also adopts a household holding one family
+  member and nobody else, and never one that belongs to another Breeze family.

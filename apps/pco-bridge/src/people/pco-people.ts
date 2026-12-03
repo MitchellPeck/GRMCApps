@@ -139,9 +139,9 @@ export async function createHousehold(cfg: PcoCfg, name: string, memberIds: stri
   return s(b?.data?.id);
 }
 
-export async function addHouseholdMember(cfg: PcoCfg, householdId: string, personId: string, deps: PcoDeps = {}): Promise<void> {
+export async function addHouseholdMember(cfg: PcoCfg, householdId: string, personId: string, deps: PcoDeps = {}, role = ""): Promise<void> {
   await write(cfg, "POST", `/people/v2/households/${encodeURIComponent(householdId)}/household_memberships`,
-    { data: { type: "HouseholdMembership", relationships: { person: { data: person(personId) } } } }, deps);
+    { data: { type: "HouseholdMembership", attributes: role ? { household_role: role } : {}, relationships: { person: { data: person(personId) } } } }, deps);
 }
 
 export async function removeHouseholdMember(cfg: PcoCfg, householdId: string, personId: string, deps: PcoDeps = {}): Promise<void> {
@@ -149,6 +149,31 @@ export async function removeHouseholdMember(cfg: PcoCfg, householdId: string, pe
   const m = data.find((x: any) => s(x.relationships?.person?.data?.id) === personId);
   if (!m) return; // already gone
   await write(cfg, "DELETE", `/people/v2/households/${encodeURIComponent(householdId)}/household_memberships/${encodeURIComponent(m.id)}`, undefined, deps);
+}
+
+export interface PcoHousehold { id: string; name: string; members: Array<{ id: string; name: string }> }
+export async function listHouseholds(cfg: PcoCfg, deps: PcoDeps = {}): Promise<PcoHousehold[]> {
+  const { data, included } = await getAll(cfg, "/people/v2/households?include=people&per_page=100", deps);
+  const names = new Map<string, string>(included.filter((x: any) => x.type === "Person")
+    .map((x: any) => [s(x.id), s(x.attributes?.name) || `${s(x.attributes?.first_name)} ${s(x.attributes?.last_name)}`.trim()]));
+  const out = data.map((h: any) => ({ id: s(h.id), name: s(h.attributes?.name),
+    members: (h.relationships?.people?.data ?? []).map((p: any) => ({ id: s(p.id), name: names.get(s(p.id)) ?? "Someone" })) }));
+  if (out.length && out.every((h) => !h.members.length)) throw new Error("Planning Center didn't say who is in the households");
+  return out;
+}
+
+export async function householdMembers(cfg: PcoCfg, householdId: string, deps: PcoDeps = {}): Promise<Array<{ personId: string; role: string }>> {
+  const { data } = await getAll(cfg, `/people/v2/households/${encodeURIComponent(householdId)}/household_memberships?per_page=100`, deps);
+  return data.map((m: any) => {
+    const personId = s(m.relationships?.person?.data?.id);
+    if (!personId) throw new Error("Planning Center listed a household member without saying who");
+    return { personId, role: s(m.attributes?.household_role) };
+  });
+}
+
+/** Deletes the household only; the people in it stay. */
+export async function deleteHousehold(cfg: PcoCfg, householdId: string, deps: PcoDeps = {}): Promise<void> {
+  await write(cfg, "DELETE", `/people/v2/households/${encodeURIComponent(householdId)}`, undefined, deps);
 }
 
 const ROLES: Record<Group, string> = { child: "child_or_dependent", adult: "parent_guardian", other: "other_adult" };

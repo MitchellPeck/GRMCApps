@@ -33,6 +33,18 @@ test("a household holding only part of the family is adopted and completed, not 
   ]);
 });
 
+test("a household with just one of the family in it, and nobody else, is completed", () => {
+  const people = [p("1", "S", "F1", "head"), p("2", "S", "F1", "spouse")], l = links([["1", "a"], ["2", "b"]]);
+  assert.deepEqual(planHouseholds(people, l, none, new Map([["a", ["8"]]])).map((o) => o.kind), ["adopt", "add"]);
+  assert.deepEqual(planHouseholds(people, l, none, new Map([["a", ["8"]], ["z", ["8"]]])).map((o) => o.kind), ["create"]);
+});
+
+test("a family Breeze gave a new id doesn't adopt the household it is being taken out of", () => {
+  const fams = new Map<string, FamilyLink>([["F1", { householdId: "8", sentMembers: ["a", "b"], sentPrimary: "a" }]]);
+  const ops = planHouseholds([p("1", "S", "F2", "head"), p("2", "S", "F2", "spouse")], links([["1", "a"], ["2", "b"]]), fams, new Map([["a", ["8"]], ["b", ["8"]]]));
+  assert.deepEqual(ops.map((o) => o.kind), ["remove", "remove", "create"]);
+});
+
 test("moving a person removes and adds", () => {
   const fams = new Map<string, FamilyLink>([
     ["F1", { householdId: "H1", sentMembers: ["a", "b", "c"], sentPrimary: "a" }],

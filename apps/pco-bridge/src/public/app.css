@@ -16,3 +16,4 @@
 .gr-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 8px; }
 .gr-row select, .gr-row input { width: auto; flex: 1 1 130px; min-width: 0; }
 .gr-row .btn { flex: none; }
+.btn[hidden] { display: none; }

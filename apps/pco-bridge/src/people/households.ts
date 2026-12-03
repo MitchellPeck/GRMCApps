@@ -29,6 +29,9 @@ export function planHouseholds(
   const byFamily = new Map<string, BreezePerson[]>();
   for (const p of people) if (p.familyId && links.has(p.breezeId)) byFamily.set(p.familyId, [...(byFamily.get(p.familyId) ?? []), p]);
   const ops: HouseholdOp[] = [];
+  const taken = new Set([...families.values()].map((f) => f.householdId));
+  const size = new Map<string, number>();
+  for (const hs of pcoHouseholdsOf.values()) for (const h of hs) size.set(h, (size.get(h) ?? 0) + 1);
   for (const familyId of [...new Set([...byFamily.keys(), ...families.keys()])].sort()) {
     const members = byFamily.get(familyId) ?? [];
     const ids = members.map((m) => links.get(m.breezeId)!);
@@ -37,10 +40,11 @@ export function planHouseholds(
       if (members.length < 2) continue;
       const head = links.get(primaryOf(members).breezeId)!;
       // The earlier import may have made this household already, perhaps without everyone in it:
-      // use the one holding the most of the family (at least two), never make a second.
+      // use the one holding the most of the family (at least two, or nobody from outside it), never
+      // make a second. One that already belongs to another Breeze family isn't free to take.
       const inside = new Map<string, string[]>();
       for (const id of ids) for (const h of pcoHouseholdsOf.get(id) ?? []) inside.set(h, [...(inside.get(h) ?? []), id]);
-      const best = [...inside].filter(([, m]) => m.length >= 2)
+      const best = [...inside].filter(([h, m]) => !taken.has(h) && (m.length >= 2 || m.length === size.get(h)))
         .sort(([h1, m1], [h2, m2]) => m2.length - m1.length || Number(h1) - Number(h2))[0];
       if (best) {
         ops.push({ kind: "adopt", familyId, householdId: best[0], members: best[1] });
