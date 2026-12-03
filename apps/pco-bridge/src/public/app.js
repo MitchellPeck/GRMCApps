@@ -390,7 +390,7 @@ function pick(cls, opts, sel, label) {
   return '<select class="' + cls + '" aria-label="' + label + '">' + opts.map(function (o) { return '<option value="' + esc(o[0]) + '"' + (o[0] === sel ? ' selected' : '') + '>' + esc(o[1]) + '</option>'; }).join('') + '</select>';
 }
 function drawGroups() {
-  const c = grData.counts, kinds = [['child', 'Child'], ['adult', 'Adult']];
+  const c = grData.counts, kinds = [['adult', 'Adult'], ['other', 'Other adult'], ['child', 'Child']];
   document.getElementById('gr-list').innerHTML = grData.rules.map(function (r, i) {
     const f = grData.fields.find(function (x) { return x.id === r.field; }) || { values: [] };
     return '<div class="gr-row" data-i="' + i + '"><span>If</span>' + pick('gr-f', grData.fields.map(function (x) { return [x.id, x.name]; }), r.field, 'Breeze field') + '<span>is</span>' +
@@ -399,8 +399,9 @@ function drawGroups() {
       '<button class="btn btn-secondary btn-sm" data-grdel="' + i + '" aria-label="Remove rule">Remove</button></div>';
   }).join('') + '<div class="gr-row"><span>Everyone else</span>' + pick('gr-else', kinds.concat([['leave', 'Leave unchanged']]), grData.otherwise, 'Everyone else') +
     '<button class="btn btn-secondary btn-sm" data-gradd="1">Add rule</button></div>' +
-    '<p class="muted">' + (grData.saved ? 'Saved rules' : 'Suggested rules (not saved yet)') + ': ' + c.child + ' children, ' + c.adult + ' adults' + (c.leave ? ', ' + c.leave + ' left unchanged' : '') + '.</p>';
+    '<p class="muted">' + (grData.saved ? 'Saved rules' : 'Suggested rules (not saved yet)') + ': ' + groupCounts(c) + (c.leave ? ', ' + c.leave + ' left unchanged' : '') + '.</p>';
 }
+function groupCounts(c) { return c.adult + ' adults, ' + c.other + ' other adults, ' + c.child + ' children'; }
 function readGroups() {
   grData.rules = Array.from(document.querySelectorAll('.gr-row[data-i]')).map(function (r) {
     return { field: r.querySelector('.gr-f').value, value: r.querySelector('.gr-v').value.trim(), group: r.querySelector('.gr-g').value };
@@ -424,7 +425,7 @@ async function saveGr(b, andUpdate) {
     await api('/api/people/groups', { method: 'PUT', body: { rules: grData.rules, otherwise: grData.otherwise } });
     await loadGroups();
     const c = grData.counts;
-    if (andUpdate && confirm('Update Planning Center: ' + c.child + ' children and ' + c.adult + ' adults?')) {
+    if (andUpdate && confirm('Update Planning Center: ' + groupCounts(c) + '?')) {
       await api('/api/people/update/child', { method: 'POST' });
       showUpdate('child', 'gr-msg');
     }

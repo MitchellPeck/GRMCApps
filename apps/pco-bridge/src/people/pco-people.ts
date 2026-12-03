@@ -1,6 +1,7 @@
 // Planning Center People: read for matching, write for the sync. Attribute names were
 // confirmed by the Part 2 write check (see spec "Probe findings (Part 2)").
 import { PcoCfg, PcoDeps, getAll, request } from "../pco";
+import type { Group } from "./mapping";
 import type { Address, Email, Phone } from "./types";
 
 export interface PcoPerson {
@@ -62,12 +63,18 @@ export function membershipTypes(people: Array<{ membership: string | null }>): s
   return [...new Set(people.map((p) => p.membership).filter((m): m is string => !!m))].sort();
 }
 
+/** The household role belongs to a household, so it is never sent with the person. */
+const ownAttrs = ({ household_role: _, ...own }: Record<string, unknown>) => own;
+
 export async function createPerson(cfg: PcoCfg, attrs: Record<string, unknown>, deps: PcoDeps = {}): Promise<string> {
+  attrs = ownAttrs(attrs);
   const b = await write(cfg, "POST", "/people/v2/people", { data: { type: "Person", attributes: attrs } }, deps);
   return s(b?.data?.id);
 }
 
 export async function patchPerson(cfg: PcoCfg, id: string, attrs: Record<string, unknown>, deps: PcoDeps = {}): Promise<void> {
+  attrs = ownAttrs(attrs);
+  if (!Object.keys(attrs).length) return;
   const b = await write(cfg, "PATCH", `/people/v2/people/${encodeURIComponent(id)}`, { data: { type: "Person", id, attributes: attrs } }, deps);
   // An OK reply isn't proof: the reply carries the person as saved.
   const saved = b?.data?.attributes;
@@ -142,20 +149,31 @@ export async function removeHouseholdMember(cfg: PcoCfg, householdId: string, pe
   await write(cfg, "DELETE", `/people/v2/households/${encodeURIComponent(householdId)}/household_memberships/${encodeURIComponent(m.id)}`, undefined, deps);
 }
 
-/** Makes members' household roles agree with who is a child. Returns how many were changed. */
-export async function setHouseholdRoles(cfg: PcoCfg, householdId: string, childOf: Map<string, boolean>, deps: PcoDeps = {}): Promise<number> {
+/**
+ * Makes members' household roles agree with the rules; members not in `groups` are left alone.
+ * Like PCO itself, adults are parents/guardians where a child lives. Returns how many changed.
+ */
+export async function setHouseholdRoles(cfg: PcoCfg, householdId: string, groups: Map<string, Group>, deps: PcoDeps = {}): Promise<number> {
   const base = `/people/v2/households/${encodeURIComponent(householdId)}/household_memberships`;
   const { data } = await getAll(cfg, `${base}?per_page=100`, deps);
-  let changed = 0;
-  for (const m of data) {
-    const child = childOf.get(s(m.relationships?.person?.data?.id));
-    const isChild = m.attributes?.household_role === "child_or_dependent";
-    // Adults keep the kind of adult PCO has (parent/guardian, other adult).
-    if (child === undefined || child === isChild) continue;
-    await write(cfg, "PATCH", `${base}/${encodeURIComponent(m.id)}`,
-      { data: { type: "HouseholdMembership", id: s(m.id), attributes: { household_role: child ? "child_or_dependent" : "adult" } } }, deps);
-    changed++;
+  const members = data.map((m: any) => ({ id: s(m.id), role: s(m.attributes?.household_role), group: groups.get(s(m.relationships?.person?.data?.id)) }));
+  const hasChild = members.some((m) => (m.group ? m.group === "child" : m.role === "child_or_dependent"));
+  const roles: Record<Group, string> = { child: "child_or_dependent", adult: hasChild ? "parent_guardian" : "adult", other: "other_adult" };
+  let changed = 0, problem: Error | null = null;
+  for (const m of members) {
+    if (!m.group || m.role === roles[m.group]) continue;
+    const role = roles[m.group];
+    try {
+      const b = await write(cfg, "PATCH", `${base}/${encodeURIComponent(m.id)}`, { data: { type: "HouseholdMembership", id: m.id, attributes: { household_role: role } } }, deps);
+      const saved = b?.data?.attributes?.household_role;
+      if (saved && saved !== role) throw new Error(`Planning Center kept the household role "${saved}" instead of "${role}"`);
+      changed++;
+    } catch (e) {
+      if (/too busy|Couldn't reach/.test((e as Error).message)) throw e;
+      problem = e as Error; // the rest of the household still gets theirs
+    }
   }
+  if (problem) throw problem;
   return changed;
 }
 

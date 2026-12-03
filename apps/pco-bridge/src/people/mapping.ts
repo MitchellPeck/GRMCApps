@@ -5,16 +5,43 @@ import type { Address, BreezeField, BreezePerson, Email, Phone } from "./types";
 export interface FieldMap { breezeFieldId: string; breezeName: string; target: string; valueKey: string; type: string; options: string[]; groups?: GroupRules }
 export type ValueMap = Map<string, Map<string, string>>; // breezeFieldId -> Breeze option -> PCO value
 
+/** adult = household adult (a parent or guardian where children live); other = other adult. */
+export type Group = "child" | "adult" | "other";
 /**
- * Who is a child: the first rule that fits decides. field: a key of BreezePerson.fields;
- * value "" means anything filled in.
+ * Who is a child or an adult: the first rule that fits decides. field: a key of
+ * BreezePerson.fields, or name/email/phone/address. value "" means anything filled in.
  */
-export interface GroupRules { rules: Array<{ field: string; value: string; group: "child" | "adult" }>; otherwise: "child" | "adult" | "leave" }
-export function groupOf(p: BreezePerson, g: GroupRules): "child" | "adult" | "leave" {
+export interface GroupRules { rules: Array<{ field: string; value: string; group: Group }>; otherwise: Group | "leave" }
+
+function valuesOf(p: BreezePerson, field: string): string[] {
+  if (field === "name") return [`${p.firstName} ${p.lastName}`];
+  if (field === "email") return p.emails.map((e) => e.address);
+  if (field === "phone") return p.phones.map((x) => x.number);
+  if (field === "address") return p.addresses.map((a) => [a.street, a.city, a.state, a.zip].filter(Boolean).join(", "));
+  const raw = p.fields[field] ?? "";
+  return [raw, ...raw.split(", ")]; // the whole value, or one of several ticked boxes
+}
+
+function ageOf(p: BreezePerson): number | null {
+  const iso = isoDate((p.fields.birthdate ?? "").trim());
+  if (!iso) return null;
+  const today = new Date().toISOString().slice(0, 10);
+  return Number(today.slice(0, 4)) - Number(iso.slice(0, 4)) - (today.slice(5) < iso.slice(5) ? 1 : 0);
+}
+
+export function groupOf(p: BreezePerson, g: GroupRules): Group | "leave" {
   const hit = g.rules.find((r) => {
-    const raw = (p.fields[r.field] ?? "").trim().toLowerCase();
     const want = r.value.trim().toLowerCase();
-    return want === "" ? raw !== "" : raw === want || `, ${raw}, `.includes(`, ${want}, `);
+    if (r.field === "birthdate") {
+      const age = ageOf(p);
+      const under = /^under (\d+)$/.exec(want), over = /^(\d+) ?(?:\+|or older|or over)$/.exec(want);
+      if (age === null) return false;
+      if (want === "") return true;
+      if (under) return age < Number(under[1]);
+      return over ? age >= Number(over[1]) : want === String(age);
+    }
+    const have = valuesOf(p, r.field).map((v) => v.trim().toLowerCase());
+    return want === "" ? have.some(Boolean) : have.includes(want);
   });
   return hit ? hit.group : g.otherwise;
 }
@@ -96,7 +123,8 @@ export function desiredFor(p: BreezePerson, maps: FieldMap[], values: ValueMap):
     if (m.target === "addresses") { d.addresses = p.addresses; continue; }
     if (m.groups) {
       const g = groupOf(p, m.groups);
-      if (g !== "leave") d.attrs.child = g === "child";
+      // household_role is written to the person's households, not the person (see households.ts).
+      if (g !== "leave") { d.attrs.child = g === "child"; d.attrs.household_role = g; }
       continue;
     }
     const raw = (p.fields[m.valueKey] || p.fields[m.breezeFieldId] || "").trim().replace(/^0000-00-00$/, "");

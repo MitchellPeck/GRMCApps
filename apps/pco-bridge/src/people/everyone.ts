@@ -5,7 +5,7 @@ import { Pool } from "pg";
 import { getSetting } from "../settings";
 import { listProfileFields } from "./breeze-people";
 import * as PCO from "./pco-people";
-import { AttrValue, Desired, desiredFor } from "./mapping";
+import { AttrValue, Desired, desiredFor, Group } from "./mapping";
 import { applyOk, norm, SentState } from "./diff";
 import { groupRules, isRateLimit, loadMaps, lockPeople, logChange, RunDeps, saveSent, unlockPeople } from "./run-people";
 import { configured } from "./membership";
@@ -105,7 +105,7 @@ async function update(db: Pool, cfg: { breeze: any; pco: PcoCfg }, kind: Kind, p
     p.problems = [...problems].map(([m, n]) => `${m} (${people(n)})`);
   };
   const paused = async () => { if ((await getSetting(db, "people_syncing")) === "on") return false; p.error = "Paused"; return true; };
-  const childOf = new Map<string, boolean>();
+  const grouped = new Map<string, { group: Group; breezeId: string; sent: SentState }>();
   for (const r of rows) {
     if (await paused()) return;
     p.checked++;
@@ -125,12 +125,19 @@ async function update(db: Pool, cfg: { breeze: any; pco: PcoCfg }, kind: Kind, p
       await logChange(db, r.breeze_id, `${r.data.firstName} ${r.data.lastName}`.trim(), kind, had, value ?? "(blank)");
       p.updated++;
     } else p.already++;
-    if (kind === "child") childOf.set(r.pco_id, !!value);
-    if (differs || norm(r.sent.attrs[kind]) !== norm(value)) await saveSent(db, r.breeze_id, applyOk(r.sent, { kind: "patch", attrs }));
+    const sent = applyOk(r.sent, { kind: "patch", attrs });
+    if (differs || norm(r.sent.attrs[kind]) !== norm(value)) await saveSent(db, r.breeze_id, sent);
+    if (kind === "child") grouped.set(r.pco_id, { group: want.household_role as Group, breezeId: r.breeze_id, sent });
   }
-  // Each household keeps its own adult/child role for a member.
-  for (const h of new Set([...childOf.keys()].flatMap((id) => pco.get(id)!.householdIds))) {
+  // Each household keeps its own role for a member. Only roles that went in count as sent, so
+  // the regular sync tries the others again.
+  const groups = new Map([...grouped].map(([id, g]) => [id, g.group]));
+  const failed = new Set<string>();
+  for (const h of new Set([...groups.keys()].flatMap((id) => pco.get(id)!.householdIds))) {
     if (await paused()) return;
-    try { p.roles += await PCO.setHouseholdRoles(cfg.pco, h, childOf, deps); } catch (e) { problem(e); }
+    try { p.roles += await PCO.setHouseholdRoles(cfg.pco, h, groups, deps); } catch (e) { failed.add(h); problem(e); }
   }
+  for (const [id, g] of grouped)
+    if (g.sent.attrs.household_role !== g.group && !pco.get(id)!.householdIds.some((h) => failed.has(h)))
+      await saveSent(db, g.breezeId, applyOk(g.sent, { kind: "patch", attrs: { household_role: g.group } }));
 }

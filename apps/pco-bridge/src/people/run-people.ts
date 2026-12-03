@@ -6,12 +6,12 @@ import { getSetting, loadConfig, setSetting } from "../settings";
 import { listPeople, listProfileFields, getPerson } from "./breeze-people";
 import * as PCO from "./pco-people";
 import type { PcoCfg } from "../pco";
-import { defaultFieldMap, defaultValueMap, desiredFor, Desired, FieldMap, GroupRules, ValueMap } from "./mapping";
+import { defaultFieldMap, defaultValueMap, desiredFor, groupOf, Desired, FieldMap, GroupRules, ValueMap } from "./mapping";
 import { diff, sentAtLink, applyOk, Op, SentState, emailKey, phoneKey, addressKey } from "./diff";
 import { matchPeople } from "./match-people";
 import { flagReason, holdWholeRun, Planned } from "./safety";
 import type { BreezeField, BreezePerson } from "./types";
-import { planHouseholdOps, applyHouseholdOps, applyRoles, HouseholdOp } from "./households";
+import { planHouseholdOps, applyHouseholdOps, applyRoles, markRolesDue, HouseholdOp } from "./households";
 
 export interface RunDeps { fetchFn?: FetchFn; sleep?: (ms: number) => Promise<void> }
 export interface PeopleRunResult { ok: boolean; error: string; changed: number; held: number; heldAll: boolean }
@@ -110,6 +110,7 @@ async function applyOps(db: Pool, cfg: PcoCfg, breezeId: string, pcoId: string, 
         }
       }
       for (const [k, v] of Object.entries(done)) await logChange(db, breezeId, name, k, sent.attrs[k], v);
+      if ("household_role" in done) await markRolesDue(db, [pcoId]); // set with the households
       sent = applyOk(sent, { kind: "patch", attrs: done as Record<string, any> });
       await saveSent(db, breezeId, sent);
       continue;
@@ -280,7 +281,14 @@ async function run(db: Pool, deps: RunDeps): Promise<PeopleRunResult> {
   for (const p of planned) { const r = flagReason(p, p.sent ?? null); if (r && (p.ops.length || p.create)) flagged.set(p.breezeId, r); }
   const protect = new Set<string>(planned.filter((p) => !present.has(p.breezeId) || flagged.has(p.breezeId)).map((p) => p.pcoId!).filter(Boolean));
   let householdOps: HouseholdOp[];
-  try { householdOps = await planHouseholdOps(db, cfg.pco, people, protect, deps); }
+  // With rules saved, they decide who can be a household's primary contact: household adults first.
+  const rules = await groupRules(db);
+  const families = rules ? people.map((p) => {
+    const g = groupOf(p, rules);
+    if (g === "leave") return p;
+    return { ...p, familyRole: g !== "adult" ? "child" as const : p.familyRole === "child" ? "other" as const : p.familyRole };
+  }) : people;
+  try { householdOps = await planHouseholdOps(db, cfg.pco, families, protect, deps); }
   catch (e) { return fail((e as Error).message, people.length); }
 
   // 5. Hold. A whole-run hold is released only by an approval of this same plan (or of a plan
@@ -334,9 +342,9 @@ async function run(db: Pool, deps: RunDeps): Promise<PeopleRunResult> {
   if (!(await stillOn())) return finish({ ok: false, error: "Paused", changed, held, heldAll: false }, people.length);
   try {
     changed += await applyHouseholdOps(db, cfg.pco, householdOps, deps);
-    const regrouped = planned.filter((p) => p.pcoId && p.ops.some((o) => o.kind === "patch" && "child" in o.attrs)).map((p) => p.pcoId!);
     const placed = householdOps.flatMap((o) => (o.kind === "create" ? o.memberPcoIds : o.kind === "add" ? [o.pcoId] : []));
-    await applyRoles(db, cfg.pco, new Set([...regrouped, ...placed]), deps);
+    await markRolesDue(db, placed);
+    await applyRoles(db, cfg.pco, deps);
   }
   catch (e) { return finish({ ok: false, error: (e as Error).message, changed, held, heldAll: false }, people.length); }
   // The approved plan is done; anything new from here on needs a fresh OK.

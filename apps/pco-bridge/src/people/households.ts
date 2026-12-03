@@ -4,6 +4,8 @@ import { Pool } from "pg";
 import type { PcoCfg } from "../pco";
 import type { BreezePerson } from "./types";
 import * as PCO from "./pco-people";
+import type { Group } from "./mapping";
+import { getSetting, setSetting } from "../settings";
 
 export interface FamilyLink { householdId: string; sentMembers: string[]; sentPrimary: string | null }
 export type HouseholdOp =
@@ -122,19 +124,34 @@ export async function applyHouseholdOps(db: Pool, cfg: PcoCfg, ops: HouseholdOp[
   return writes;
 }
 
-/** Household roles (child / adult) for the households of these people, from what was last sent. */
-export async function applyRoles(db: Pool, cfg: PcoCfg, pcoIds: Set<string>, deps: import("../pco").PcoDeps): Promise<void> {
-  if (!pcoIds.size) return;
-  const childOf = new Map<string, boolean>((await db.query("SELECT pco_id, sent->'attrs'->'child' AS child FROM person_links")).rows
-    .filter((r: any) => typeof r.child === "boolean").map((r: any) => [r.pco_id, r.child]));
+async function rolesDue(db: Pool): Promise<string[]> {
+  try { const v = JSON.parse((await getSetting(db, "people_roles_due")) || "[]"); return Array.isArray(v) ? v : []; } catch { return []; }
+}
+/** Remembers people whose household role must be set, until it has been. */
+export async function markRolesDue(db: Pool, pcoIds: string[]): Promise<void> {
+  if (pcoIds.length) await setSetting(db, "people_roles_due", JSON.stringify([...new Set([...(await rolesDue(db)), ...pcoIds])]));
+}
+
+/** Sets the household roles that are due. A refused household is reported and tried again next run. */
+export async function applyRoles(db: Pool, cfg: PcoCfg, deps: import("../pco").PcoDeps): Promise<void> {
+  const due = new Set(await rolesDue(db));
+  if (!due.size) return;
+  const groups = new Map<string, Group>((await db.query("SELECT pco_id, sent->'attrs'->>'household_role' AS g FROM person_links")).rows
+    .filter((r: any) => r.g).map((r: any) => [r.pco_id, r.g]));
+  const again = new Set<string>();
   for (const [familyId, f] of await loadFamilies(db)) {
-    if (!f.sentMembers.some((id) => pcoIds.has(id) && childOf.has(id))) continue;
-    try { await PCO.setHouseholdRoles(cfg, f.householdId, childOf, deps); }
-    catch (e) {
+    const mine = f.sentMembers.filter((id) => due.has(id));
+    if (!mine.some((id) => groups.has(id))) continue;
+    try {
+      await PCO.setHouseholdRoles(cfg, f.householdId, groups, deps);
+      await db.query("DELETE FROM people_errors WHERE breeze_id = $1 AND message LIKE 'Household role:%'", [`family:${familyId}`]);
+    } catch (e) {
       const msg = (e as Error).message;
       if (/too busy|Couldn't reach/.test(msg)) throw e;
+      for (const id of mine) again.add(id);
       await db.query(`INSERT INTO people_errors (breeze_id, message) VALUES ($1,$2)
         ON CONFLICT (breeze_id) DO UPDATE SET message = $2, at = now()`, [`family:${familyId}`, `Household role: ${msg}`]);
     }
   }
+  await setSetting(db, "people_roles_due", JSON.stringify([...again]));
 }
