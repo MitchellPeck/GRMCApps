@@ -393,7 +393,7 @@ function pick(cls, opts, sel, label) {
   return '<select class="' + cls + '" aria-label="' + label + '">' + opts.map(function (o) { return '<option value="' + esc(o[0]) + '"' + (o[0] === sel ? ' selected' : '') + '>' + esc(o[1]) + '</option>'; }).join('') + '</select>';
 }
 function drawGroups() {
-  const c = grData.counts, kinds = [['adult', 'Adult'], ['other', 'Other adult'], ['child', 'Child']];
+  const c = grData.counts, kinds = [['adult', 'Adult (parent/guardian)'], ['other', 'Other adult'], ['child', 'Child']];
   document.getElementById('gr-list').innerHTML = grData.rules.map(function (r, i) {
     const f = grData.fields.find(function (x) { return x.id === r.field; }) || { values: [] };
     return '<div class="gr-row" data-i="' + i + '"><span>If</span>' + pick('gr-f', grData.fields.map(function (x) { return [x.id, x.name]; }), r.field, 'Breeze field') + '<span>is</span>' +

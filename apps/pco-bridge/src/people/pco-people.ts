@@ -151,20 +151,20 @@ export async function removeHouseholdMember(cfg: PcoCfg, householdId: string, pe
   await write(cfg, "DELETE", `/people/v2/households/${encodeURIComponent(householdId)}/household_memberships/${encodeURIComponent(m.id)}`, undefined, deps);
 }
 
+const ROLES: Record<Group, string> = { child: "child_or_dependent", adult: "parent_guardian", other: "other_adult" };
+
 /**
  * Makes members' household roles agree with the rules; members not in `groups` are left alone.
- * Like PCO itself, adults are parents/guardians where a child lives. Returns how many changed.
+ * Returns how many changed.
  */
 export async function setHouseholdRoles(cfg: PcoCfg, householdId: string, groups: Map<string, Group>, deps: PcoDeps = {}): Promise<number> {
   const base = `/people/v2/households/${encodeURIComponent(householdId)}/household_memberships`;
   const { data } = await getAll(cfg, `${base}?per_page=100`, deps);
   const members = data.map((m: any) => ({ id: s(m.id), role: s(m.attributes?.household_role), group: groups.get(s(m.relationships?.person?.data?.id)) }));
-  const hasChild = members.some((m) => (m.group ? m.group === "child" : m.role === "child_or_dependent"));
-  const roles: Record<Group, string> = { child: "child_or_dependent", adult: hasChild ? "parent_guardian" : "adult", other: "other_adult" };
   let changed = 0, problem: Error | null = null;
   for (const m of members) {
-    if (!m.group || m.role === roles[m.group]) continue;
-    const role = roles[m.group];
+    if (!m.group || m.role === ROLES[m.group]) continue;
+    const role = ROLES[m.group];
     try {
       const b = await write(cfg, "PATCH", `${base}/${encodeURIComponent(m.id)}`, { data: { type: "HouseholdMembership", id: m.id, attributes: { household_role: role } } }, deps);
       const saved = b?.data?.attributes?.household_role;

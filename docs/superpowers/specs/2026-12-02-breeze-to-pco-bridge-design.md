@@ -610,6 +610,5 @@ reason).
   two of the family. Before, a household missing one member was duplicated;
   duplicates already made are not cleaned up.
 - **Household adults:** rules give Adult, Other adult or Child and can use any Breeze
-  field, age included. Adult becomes PCO's `parent_guardian` where a child lives, else
-  `adult`. Roles not yet written are kept in `people_roles_due` and retried. Household
+  field, age included. Adult is always PCO's `parent_guardian`. Roles not yet written are kept in `people_roles_due` and retried. Household
   adults come first when choosing a primary contact.

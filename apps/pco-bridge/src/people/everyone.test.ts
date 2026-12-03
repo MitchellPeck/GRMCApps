@@ -73,7 +73,7 @@ test("child: later changes follow with the regular sync, household role included
   w.breeze = [bzPerson("42", { first: "Mary", family: grown }), bzPerson("43", { first: "Kid", family: grown, birth: "2018-03-04" }), w.breeze[2]];
   await runPeople(pool, deps());
   assert.equal(attr("502", "child"), false);
-  assert.equal(w.households.get("7")!.roles!["502"], "adult");
+  assert.equal(w.households.get("7")!.roles!["502"], "parent_guardian");
 });
 
 test("without saved rules the sync never touches child", { skip: !url }, async () => {
@@ -132,8 +132,8 @@ test("adults listed as other adults become household adults; other adults stay w
   w.households.get("7")!.roles = { "501": "other_adult", "502": "child_or_dependent" };
   await saveGroups(pool, rules);
   await go("child");
-  assert.equal(w.households.get("7")!.roles!["501"], "parent_guardian"); // a child lives there
-  assert.equal(w.households.get("8")!.roles!["503"], "adult");
+  assert.equal(w.households.get("7")!.roles!["501"], "parent_guardian");
+  assert.equal(w.households.get("8")!.roles!["503"], "parent_guardian"); // no child there, still a household adult
   assert.equal((await go("child")).roles, 0);
   await runPeople(pool, deps()); // matches the household
   w.writes.length = 0;
