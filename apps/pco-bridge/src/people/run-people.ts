@@ -20,21 +20,24 @@ const SHRINK = 0.9;
 const SHRINK_MIN = 20;
 let running = false;
 export const isPeopleRunning = () => running;
+/** For other writers to PCO people: takes the same lock as a sync. */
+export const lockPeople = (): boolean => (running ? false : (running = true));
+export const unlockPeople = () => { running = false; };
 
 const fullName = (p: { firstName: string; lastName: string }) => `${p.firstName} ${p.lastName}`.trim();
 
 // ── mapping ────────────────────────────────────────────────────────────────
-async function loadMaps(db: Pool, fields: BreezeField[], pcoMemberships: string[]): Promise<{ maps: FieldMap[]; values: ValueMap }> {
+export async function loadMaps(db: Pool, fields: BreezeField[], pcoMemberships: string[]): Promise<{ maps: FieldMap[]; values: ValueMap }> {
   // Any Breeze field without a saved choice gets the default (never a custom field), and
   // its default values, so saving one field early doesn't turn the others off.
   const have = new Set<string>((await db.query("SELECT breeze_field_id FROM field_map")).rows.map((r: any) => r.breeze_field_id));
   const fresh = fields.filter((f) => !have.has(f.id));
-  if (fresh.length) {
-    for (const m of defaultFieldMap(fresh))
-      await db.query("INSERT INTO field_map VALUES ($1,$2,$3) ON CONFLICT DO NOTHING", [m.breezeFieldId, m.breezeName, m.target]);
-    for (const [fid, vm] of defaultValueMap(fresh, pcoMemberships))
-      for (const [bv, pv] of vm) await db.query("INSERT INTO value_map VALUES ($1,$2,$3) ON CONFLICT DO NOTHING", [fid, bv, pv]);
-  }
+  for (const m of defaultFieldMap(fresh))
+    await db.query("INSERT INTO field_map VALUES ($1,$2,$3) ON CONFLICT DO NOTHING", [m.breezeFieldId, m.breezeName, m.target]);
+  // Values are seeded on their own: a field saved before the first sync still needs them.
+  const valued = new Set<string>((await db.query("SELECT DISTINCT breeze_field_id FROM value_map")).rows.map((r: any) => r.breeze_field_id));
+  for (const [fid, vm] of defaultValueMap(fields.filter((f) => !valued.has(f.id)), pcoMemberships))
+    for (const [bv, pv] of vm) await db.query("INSERT INTO value_map VALUES ($1,$2,$3) ON CONFLICT DO NOTHING", [fid, bv, pv]);
   const saved = new Map<string, string>((await db.query("SELECT breeze_field_id, target FROM field_map")).rows.map((r: any) => [r.breeze_field_id, r.target]));
   const maps = fields.map((f) => ({ breezeFieldId: f.id, breezeName: f.name, target: saved.get(f.id) ?? "skip", valueKey: f.valueKey, type: f.type, options: f.options }));
   const values: ValueMap = new Map();
@@ -56,7 +59,7 @@ const intSetting = async (db: Pool, key: string, dflt: number) => {
 };
 
 // ── writing one person ─────────────────────────────────────────────────────
-async function logChange(db: Pool, breezeId: string, name: string, what: string, from: unknown, to: unknown) {
+export async function logChange(db: Pool, breezeId: string, name: string, what: string, from: unknown, to: unknown) {
   // Readable text for the page: an email/phone/address shows as itself, not as JSON.
   const t = (v: any): string | null => {
     if (v === null || v === undefined) return null;
@@ -66,12 +69,12 @@ async function logChange(db: Pool, breezeId: string, name: string, what: string,
   await db.query("INSERT INTO people_changes (breeze_id, name, what, from_value, to_value) VALUES ($1,$2,$3,$4,$5)", [breezeId, name, what, t(from), t(to)]);
 }
 
-async function saveSent(db: Pool, breezeId: string, sent: SentState) {
+export async function saveSent(db: Pool, breezeId: string, sent: SentState) {
   await db.query("UPDATE person_links SET sent = $2 WHERE breeze_id = $1", [breezeId, JSON.stringify(sent)]);
 }
 
 const SUB_KEY: Record<string, (e: any) => string> = { emails: (e) => emailKey(e.address), phone_numbers: (e) => phoneKey(e.number), addresses: addressKey };
-const isRateLimit = (msg: string) => /too busy|Couldn't reach/.test(msg);
+export const isRateLimit = (msg: string) => /too busy|Couldn't reach/.test(msg);
 
 /**
  * Applies ops in order, saving `sent` after each success so an interrupted run resumes cleanly.
@@ -199,7 +202,8 @@ async function run(db: Pool, deps: RunDeps): Promise<PeopleRunResult> {
   try {
     const mapped = new Set<string>((await db.query("SELECT breeze_field_id FROM field_map")).rows.map((r: any) => r.breeze_field_id));
     // PCO's people are needed to link, and to offer its membership values when seeding defaults.
-    if (unlinked.length || fields.some((f) => !mapped.has(f.id))) pcoPeople = await PCO.listPcoPeople(cfg.pco, deps);
+    const unvalued = (await db.query("SELECT 1 FROM field_map f WHERE target = 'membership' AND NOT EXISTS (SELECT 1 FROM value_map v WHERE v.breeze_field_id = f.breeze_field_id) LIMIT 1")).rows.length > 0;
+    if (unlinked.length || unvalued || fields.some((f) => !mapped.has(f.id))) pcoPeople = await PCO.listPcoPeople(cfg.pco, deps);
   } catch (e) { return fail((e as Error).message, people.length); }
   ({ maps, values } = await loadMaps(db, fields, PCO.membershipTypes(pcoPeople)));
   // The status used for "never create": the membership field, else Breeze's Status field.

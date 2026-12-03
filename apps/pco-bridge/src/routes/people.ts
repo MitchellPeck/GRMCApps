@@ -6,6 +6,7 @@ import { peopleStatus } from "../people/people-status";
 import { runPeople, approveHeld, discardHeld, approveRun, resolveReview } from "../people/run-people";
 import { listProfileFields } from "../people/breeze-people";
 import { listFieldDefinitions, listPcoPeople, membershipTypes } from "../people/pco-people";
+import { membershipView, saveMembership, startMembershipUpdate, membershipProgress } from "../people/membership";
 import { ATTR_TARGETS, defaultFieldMap, validTarget } from "../people/mapping";
 
 export interface PeopleRouteOpts { db: Pool; fetchFn?: FetchFn; sleep?: (ms: number) => Promise<void> }
@@ -121,6 +122,21 @@ export async function peopleRoutes(app: FastifyInstance, opts: PeopleRouteOpts):
       if (r.pcoValue.trim()) await db.query("INSERT INTO value_map VALUES ($1,$2,$3)", [id, r.breezeValue, r.pcoValue.trim()]);
     return { ok: true };
   });
+
+  app.get("/api/people/membership", async (_req, reply) => {
+    try { return await membershipView(db, deps); } catch (e) { return refuse(reply, (e as Error).message); }
+  });
+  app.put("/api/people/membership", async (req, reply) => {
+    const rows = req.body;
+    if (!Array.isArray(rows) || !rows.every((r: any) => r && str(r.breezeValue) && r.breezeValue && str(r.pcoValue)))
+      return bad(reply, "Each status needs breezeValue and pcoValue");
+    try { await saveMembership(db, rows as any[], deps); return { ok: true }; } catch (e) { return refuse(reply, (e as Error).message); }
+  });
+  app.post("/api/people/membership/update", async (_req, reply) => {
+    const r = await startMembershipUpdate(db, deps);
+    return r.ok ? { ok: true } : refuse(reply, r.error ?? "Couldn't do that");
+  });
+  app.get("/api/people/membership/progress", async () => ({ progress: membershipProgress() }));
 
   app.get("/api/people/skip-statuses", async () => {
     try { const v = JSON.parse((await getSetting(db, "people_skip_statuses")) || "[]"); return Array.isArray(v) ? v : []; } catch { return []; }

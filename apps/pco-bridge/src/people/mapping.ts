@@ -85,6 +85,7 @@ export function desiredFor(p: BreezePerson, maps: FieldMap[], values: ValueMap):
     if (value !== null && (m.options.length || m.target === "membership")) {
       const mapped = values.get(m.breezeFieldId)?.get(raw);
       if (mapped === undefined) { d.warnings.push(`${m.breezeName} "${raw}" has no Planning Center value chosen`); continue; }
+      if (mapped === "") continue; // "leave unchanged" was chosen
       value = mapped;
     }
     if (value !== null && (m.type === "date" || m.type === "birthdate" || m.target === "attr:birthdate" || m.target === "attr:anniversary")) {

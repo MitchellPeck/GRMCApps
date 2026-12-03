@@ -68,7 +68,11 @@ export async function createPerson(cfg: PcoCfg, attrs: Record<string, unknown>, 
 }
 
 export async function patchPerson(cfg: PcoCfg, id: string, attrs: Record<string, unknown>, deps: PcoDeps = {}): Promise<void> {
-  await write(cfg, "PATCH", `/people/v2/people/${encodeURIComponent(id)}`, { data: { type: "Person", id, attributes: attrs } }, deps);
+  const b = await write(cfg, "PATCH", `/people/v2/people/${encodeURIComponent(id)}`, { data: { type: "Person", id, attributes: attrs } }, deps);
+  // An OK reply isn't proof: the reply carries the person as saved.
+  const saved = b?.data?.attributes;
+  if (attrs.membership && saved && "membership" in saved && s(saved.membership).toLowerCase() !== s(attrs.membership).toLowerCase())
+    throw new Error(`Planning Center didn't keep "${attrs.membership}" — add it to the membership types in Planning Center first`);
 }
 
 function subAttrs(kind: SubKind, v: any): Record<string, unknown> {

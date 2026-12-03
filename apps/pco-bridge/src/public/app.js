@@ -245,7 +245,7 @@ function switchTab(id) {
   if (id === 'todo') loadStatus();
   if (id === 'calendars') { loadCalendars(); loadLocations(); }
   if (id === 'settings') loadSettings();
-  if (id === 'people') { loadPeople(); loadFieldMap(); }
+  if (id === 'people') { loadPeople(); loadMembership(); loadFieldMap(); }
 }
 document.querySelectorAll('.tab').forEach(function (t) { t.addEventListener('click', function () { switchTab(t.dataset.tab); }); });
 // Open a tab from the address (e.g. #people) so it can be bookmarked.
@@ -322,6 +322,45 @@ document.getElementById('p-people').addEventListener('click', function (ev) {
   });
 });
 
+// Membership status
+let msData = null;
+var msTimer; // var: opening the page at #people uses it before this line runs
+async function loadMembership() {
+  const el = document.getElementById('ms-list');
+  msProgress();
+  try { msData = await api('/api/people/membership'); } catch (e) { msData = null; el.innerHTML = '<div class="alert alert-err">' + esc(e.message) + '</div>'; return; }
+  el.innerHTML = '<datalist id="ms-choices">' + msData.choices.map(function (c) { return '<option value="' + esc(c) + '">'; }).join('') + '</datalist>' +
+    msData.options.map(function (o, i) {
+      return '<div class="loc-row"><span>' + esc(o.value) + ' <small class="muted">' + o.count + (o.count === 1 ? ' person' : ' people') + '</small></span>' +
+        '<input type="text" list="ms-choices" class="ms-v" data-i="' + i + '" aria-label="Planning Center membership for ' + esc(o.value) + '" value="' + esc(o.pco) + '" placeholder="(leave unchanged)"><span></span></div>';
+    }).join('');
+}
+async function msProgress() {
+  clearTimeout(msTimer);
+  let p;
+  try { p = (await api('/api/people/membership/progress')).progress; } catch (e) { msTimer = setTimeout(msProgress, 5000); return; }
+  if (!p) return;
+  const n = function (c, t) { return c ? '<br>' + c + ' ' + t : ''; };
+  const head = p.running ? 'Updating membership… ' + p.checked + ' of ' + p.total + ' checked' : p.error ? 'Stopped: ' + esc(p.error) + '. Press the button again to continue.' : p.problems.length ? 'Finished, but some weren\'t accepted.' : 'Finished.';
+  document.getElementById('ms-msg').innerHTML = '<div class="alert ' + (p.error || p.problems.length ? 'alert-warn' : 'alert-info') + '">' + head +
+    '<br>' + p.updated + ' changed, ' + p.already + ' already correct' + n(p.unmapped, 'left unchanged (no membership chosen for their status)') +
+    n(p.missing, 'no longer in Planning Center') + p.problems.map(function (x) { return '<br>' + esc(x); }).join('') + '</div>';
+  if (p.running) msTimer = setTimeout(msProgress, 2000);
+}
+async function saveMs(b, andUpdate) {
+  if (!msData) return;
+  const rows = msData.options.map(function (o, i) { return { breezeValue: o.value, pcoValue: document.querySelector('.ms-v[data-i="' + i + '"]').value }; });
+  if (andUpdate && !confirm('Set the Planning Center membership of everyone linked from Breeze to match these choices? People with no Breeze status will have their membership cleared.')) return;
+  setBtn(b, true, 'Saving…');
+  try {
+    await api('/api/people/membership', { method: 'PUT', body: rows });
+    if (andUpdate) { await api('/api/people/membership/update', { method: 'POST' }); msProgress(); } else toast('Saved');
+  } catch (e) { toast(e.message); }
+  setBtn(b, false);
+}
+document.getElementById('ms-update').addEventListener('click', function () { saveMs(this, true); });
+document.getElementById('ms-save').addEventListener('click', function () { saveMs(this, false); });
+
 // Field mapping
 let fieldData = null;
 async function loadFieldMap() {
@@ -335,7 +374,7 @@ async function loadFieldMap() {
       }).join('') + '</select></div>';
   }).join('');
   const sel = document.getElementById('vm-field');
-  sel.innerHTML = fieldData.fields.filter(function (f) { return f.options.length; })
+  sel.innerHTML = fieldData.fields.filter(function (f) { return f.options.length && f.target !== 'membership'; })
     .map(function (f) { return '<option value="' + esc(f.breezeFieldId) + '">' + esc(f.breezeName) + '</option>'; }).join('');
   loadValues();
   try { document.getElementById('vm-skip').value = (await api('/api/people/skip-statuses')).join(', '); } catch (e) { /* leave blank */ }

@@ -43,6 +43,16 @@
         <button class="btn btn-secondary" id="pp-pause" data-default="Pause">Pause</button>
       </div>
     </div>
+    <div class="card">
+      <div class="ct">Membership status</div>
+      <p class="muted">Choose the Planning Center membership for each Breeze status. Leave one blank to leave those people's membership unchanged. A membership you type must exist in Planning Center.</p>
+      <div id="ms-list"><div class="empty">Loading&hellip;</div></div>
+      <div id="ms-msg"></div>
+      <div class="btn-row">
+        <button class="btn btn-primary" id="ms-update" data-default="Save and update everyone">Save and update everyone</button>
+        <button class="btn btn-secondary" id="ms-save" data-default="Save only">Save only</button>
+      </div>
+    </div>
     <div id="pp-body"><div class="empty">Loading&hellip;</div></div>
     <div class="card">
       <div class="ct">Field mapping</div>
@@ -53,7 +63,7 @@
     </div>
     <div class="card">
       <div class="ct">Values</div>
-      <p class="muted">For pick-list fields (like Status → Membership), choose the Planning Center value for each Breeze option. Unchosen options leave Planning Center unchanged.</p>
+      <p class="muted">For other pick-list fields (like Gender), choose the Planning Center value for each Breeze option. Unchosen options leave Planning Center unchanged.</p>
       <div class="field"><label>Field</label><select id="vm-field"></select></div>
       <div id="vm-list"></div>
       <div class="field"><label>Never create people with these Breeze statuses</label><input type="text" id="vm-skip" placeholder="e.g. Add to Newsletter, Guest Minister"><div class="hint">Comma-separated. Already-linked people still sync.</div></div>

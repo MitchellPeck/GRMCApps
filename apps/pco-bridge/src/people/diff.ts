@@ -32,7 +32,7 @@ const KINDS: Array<{ sub: SubKind; field: "emails" | "phones" | "addresses"; key
     same: (a: Address, b: Address) => a.primary === b.primary && a.kind === b.kind && a.city === b.city && a.state === b.state && a.street === b.street && a.zip === b.zip },
 ];
 
-const norm = (v: AttrValue | undefined) => (v === null || v === undefined || v === "" ? null : String(v));
+export const norm = (v: AttrValue | undefined) => (v === null || v === undefined || v === "" ? null : String(v));
 
 export function sentAtLink(pco: PcoPerson, want: Desired): SentState {
   const attrs: Record<string, AttrValue> = {};
