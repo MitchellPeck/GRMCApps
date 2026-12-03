@@ -81,7 +81,11 @@ export function bzPerson(id: string, o: Record<string, any> = {}) {
         { field_type: "phone", phone_number: "", phone_type: "home" },
       ],
       "1211063421": o.addresses ?? [{ field_type: "street_address", street_address: "1 Main St", city: "Marietta", state: "GA", zip: "30062", is_primary: "1", is_private: "0" }],
-      date: o.birth ?? "4/2/1960",
+      // As Breeze really answers: "date" repeats some date field (here Date Added), not the birthday.
+      "2025072117": "9/30/2026",
+      date: "9/30/2026",
+      birthdate: o.birth ?? "1960-04-02",
+      ...(o.details ?? {}),
       grade: "",
       "2025072037": o.notes ?? "",
     },
@@ -94,7 +98,7 @@ export function bzPerson(id: string, o: Record<string, any> = {}) {
 export interface PeopleWorld {
   breeze: any[];                                   // raw Breeze people (bzPerson)
   pco: Map<string, any>;                           // id -> { attributes, emails[], phone_numbers[], addresses[], field_data[] }
-  households: Map<string, { name: string; members: string[]; primary: string }>;
+  households: Map<string, { name: string; members: string[]; primary: string; roles?: Record<string, string> }>;
   writes: Array<{ method: string; path: string; body?: any }>;
   fail?: (method: string, path: string) => number | null;
   nextId: number;
@@ -179,9 +183,10 @@ export function peopleFetch(w: PeopleWorld): FetchFn {
     if (m) {
       const h = w.households.get(m[1])!;
       if (path.endsWith("household_memberships") && method === "GET")
-        return json({ data: h.members.map((pid) => ({ id: "hm" + pid, relationships: { person: { data: { id: pid } } } })), links: {} });
+        return json({ data: h.members.map((pid) => ({ id: "hm" + pid, attributes: { household_role: h.roles?.[pid] ?? "adult" }, relationships: { person: { data: { id: pid } } } })), links: {} });
       if (path.endsWith("household_memberships") && method === "POST") { h.members.push(body.data.relationships.person.data.id); return json({ data: {} }, 201); }
       if (m[2] && method === "DELETE") { h.members = h.members.filter((pid) => "hm" + pid !== m![2]); return json(null, 204); }
+      if (m[2] && method === "PATCH") { h.roles = { ...h.roles, [m[2].slice(2)]: body.data.attributes.household_role }; return json({ data: {} }); }
       if (method === "PATCH") { h.primary = body.data.relationships.primary_contact.data.id; return json({ data: {} }); }
     }
     throw new Error(`unexpected PCO ${method} ${path}`);

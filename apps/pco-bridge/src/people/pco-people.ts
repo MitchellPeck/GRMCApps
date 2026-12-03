@@ -6,13 +6,13 @@ import type { Address, Email, Phone } from "./types";
 export interface PcoPerson {
   id: string; firstName: string; lastName: string; remoteId: string | null; status: string; membership: string | null;
   /** PCO's current values of the attributes the sync can write (see ATTRS). */
-  attrs: Record<string, string | number | null>;
+  attrs: Record<string, string | number | boolean | null>;
   emails: Array<Email & { id: string }>; phones: Array<Phone & { id: string }>; addresses: Array<Address & { id: string }>;
   householdIds: string[];
 }
 export type SubKind = "emails" | "phone_numbers" | "addresses";
 
-const ATTRS = ["first_name", "last_name", "nickname", "middle_name", "remote_id", "status", "membership", "birthdate", "anniversary", "gender", "grade"];
+const ATTRS = ["first_name", "last_name", "nickname", "middle_name", "remote_id", "status", "membership", "birthdate", "anniversary", "gender", "grade", "child"];
 const SUB_TYPE: Record<SubKind, string> = { emails: "Email", phone_numbers: "PhoneNumber", addresses: "Address" };
 const cap = (s: string) => (s ? s[0].toUpperCase() + s.slice(1).toLowerCase() : "Other");
 const s = (v: unknown) => (v === null || v === undefined ? "" : String(v));
@@ -71,8 +71,11 @@ export async function patchPerson(cfg: PcoCfg, id: string, attrs: Record<string,
   const b = await write(cfg, "PATCH", `/people/v2/people/${encodeURIComponent(id)}`, { data: { type: "Person", id, attributes: attrs } }, deps);
   // An OK reply isn't proof: the reply carries the person as saved.
   const saved = b?.data?.attributes;
-  if (attrs.membership && saved && "membership" in saved && s(saved.membership).toLowerCase() !== s(attrs.membership).toLowerCase())
+  if (!saved) return;
+  if (attrs.membership && "membership" in saved && s(saved.membership).toLowerCase() !== s(attrs.membership).toLowerCase())
     throw new Error(`Planning Center didn't keep "${attrs.membership}" — add it to the membership types in Planning Center first`);
+  if ("child" in attrs && "child" in saved && !!saved.child !== !!attrs.child)
+    throw new Error(`Planning Center didn't keep ${attrs.child ? "child" : "adult"}`);
 }
 
 /** Uploads a file for use in a later write (PCO keeps it for an hour) and returns its id. */
@@ -137,6 +140,23 @@ export async function removeHouseholdMember(cfg: PcoCfg, householdId: string, pe
   const m = data.find((x: any) => s(x.relationships?.person?.data?.id) === personId);
   if (!m) return; // already gone
   await write(cfg, "DELETE", `/people/v2/households/${encodeURIComponent(householdId)}/household_memberships/${encodeURIComponent(m.id)}`, undefined, deps);
+}
+
+/** Makes members' household roles agree with who is a child. Returns how many were changed. */
+export async function setHouseholdRoles(cfg: PcoCfg, householdId: string, childOf: Map<string, boolean>, deps: PcoDeps = {}): Promise<number> {
+  const base = `/people/v2/households/${encodeURIComponent(householdId)}/household_memberships`;
+  const { data } = await getAll(cfg, `${base}?per_page=100`, deps);
+  let changed = 0;
+  for (const m of data) {
+    const child = childOf.get(s(m.relationships?.person?.data?.id));
+    const isChild = m.attributes?.household_role === "child_or_dependent";
+    // Adults keep the kind of adult PCO has (parent/guardian, other adult).
+    if (child === undefined || child === isChild) continue;
+    await write(cfg, "PATCH", `${base}/${encodeURIComponent(m.id)}`,
+      { data: { type: "HouseholdMembership", id: s(m.id), attributes: { household_role: child ? "child_or_dependent" : "adult" } } }, deps);
+    changed++;
+  }
+  return changed;
 }
 
 export async function setHouseholdPrimary(cfg: PcoCfg, householdId: string, personId: string, deps: PcoDeps = {}): Promise<void> {

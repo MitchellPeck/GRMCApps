@@ -42,11 +42,13 @@ export function parsePerson(raw: any): BreezePerson {
         if (e && "address" in e && str(e.address)) emails.push({ address: str(e.address), primary: yes(e.is_primary) });
         else if (e && "phone_number" in e && str(e.phone_number))
           phones.push({ number: str(e.phone_number), kind: str(e.phone_type) || "other", primary: false });
+        else if (e && typeof e === "object" && "name" in e) fields[key] = [fields[key], str(e.name)].filter(Boolean).join(", "); // ticked boxes
         else if (e && "street_address" in e && (str(e.street_address) || str(e.city) || str(e.zip)))
           addresses.push({ street: str(e.street_address), city: str(e.city), state: str(e.state), zip: str(e.zip), kind: "home", primary: yes(e.is_primary) });
       }
     } else if (v && typeof v === "object") {
-      fields[key] = str(v.name ?? v.value);
+      const many = "name" in v || "value" in v ? null : Object.values<any>(v).map((x) => str(x?.name)).filter(Boolean);
+      fields[key] = many ? many.join(", ") : str(v.name ?? v.value);
     } else {
       fields[key] = str(v);
     }
@@ -58,6 +60,7 @@ export function parsePerson(raw: any): BreezePerson {
 
   const fam: any[] = Array.isArray(raw.family) ? raw.family : [];
   const mine = fam.find((f) => String(f?.person_id) === id);
+  fields.family_role = mine ? str(mine.role_name) : "";
   const familyId = fam.length ? str(fam[0]?.family_id) || null : null;
   return {
     breezeId: id,
@@ -106,7 +109,9 @@ export async function listProfileFields(cfg: BreezeCfg, deps: BreezeDeps = {}): 
       out.push({
         id, name: str(f.name), type,
         options: (Array.isArray(f.options) ? f.options : []).map((o: any) => str(o?.name)).filter(Boolean),
-        valueKey: type === "birthdate" ? "date" : type === "grade" ? "grade" : id,
+        // Breeze also repeats values under their field type ("date", "single_line"); "date" is
+        // whichever date field came last, never the birthday.
+        valueKey: type === "birthdate" ? "birthdate" : type === "grade" ? "grade" : id,
       });
     }
   return out;

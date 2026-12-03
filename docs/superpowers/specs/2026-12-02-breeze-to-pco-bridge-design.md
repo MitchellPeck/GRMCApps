@@ -596,3 +596,16 @@ reason).
   PCO: upload to `upload.planningcenteronline.com/v2/files`, then PATCH `avatar`.
 - **Not yet tried against real PCO.** After deploying, use **Copy one** on ZZ Test
   Bridge (with a photo in Breeze) and check PCO before copying everyone.
+
+## Birthdays, adults and children (2026-12-03)
+
+- **Birthday bug:** `details.date` is Breeze's copy of some date field (Date Added),
+  not the birthday; it was written to PCO as everyone's birthdate. The birthday is
+  `details.birthdate` (Breeze names the field "Age"). "Fix everyone's birthday"
+  repairs PCO; people with no birthday in Breeze get back what PCO had before. A
+  blank birthday in Breeze no longer clears PCO's.
+- **Adult/child:** user-defined rules (Breeze field is value → child/adult, first
+  match wins) set PCO `child` and the household role. Nothing is set until saved.
+- **Households:** one the earlier import made is now reused when it holds at least
+  two of the family. Before, a household missing one member was duplicated;
+  duplicates already made are not cleaned up.

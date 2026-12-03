@@ -13,3 +13,6 @@
 .loc-row { display: grid; grid-template-columns: 110px 1fr auto; gap: 10px; align-items: center; padding: 6px 0; }
 .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: #222; color: #fff; padding: 10px 16px; border-radius: 8px; z-index: 50; max-width: 90vw; }
 @media (max-width: 640px) { .map-row { grid-template-columns: 1fr; } }
+.gr-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 8px; }
+.gr-row select, .gr-row input { width: auto; flex: 1 1 130px; min-width: 0; }
+.gr-row .btn { flex: none; }

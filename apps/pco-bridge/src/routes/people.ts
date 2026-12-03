@@ -6,7 +6,9 @@ import { peopleStatus } from "../people/people-status";
 import { runPeople, approveHeld, discardHeld, approveRun, resolveReview } from "../people/run-people";
 import { listProfileFields } from "../people/breeze-people";
 import { listFieldDefinitions, listPcoPeople, membershipTypes } from "../people/pco-people";
-import { membershipView, saveMembership, startMembershipUpdate, membershipProgress } from "../people/membership";
+import { membershipView, saveMembership } from "../people/membership";
+import { KINDS, startUpdate, updateProgress, birthdayView } from "../people/everyone";
+import { groupsView, saveGroups, validGroups } from "../people/groups";
 import { photosView, startPhotos } from "../people/photos";
 import { ATTR_TARGETS, defaultFieldMap, validTarget } from "../people/mapping";
 
@@ -134,11 +136,25 @@ export async function peopleRoutes(app: FastifyInstance, opts: PeopleRouteOpts):
       return bad(reply, "Each status needs breezeValue and pcoValue");
     try { await saveMembership(db, rows as any[], deps); return { ok: true }; } catch (e) { return refuse(reply, (e as Error).message); }
   });
-  app.post("/api/people/membership/update", async (_req, reply) => {
-    const r = await startMembershipUpdate(db, deps);
+  // Update everyone: membership, birthdate or child.
+  app.get("/api/people/update", async () => updateProgress());
+  app.post("/api/people/update/:kind", async (req, reply) => {
+    const kind = KINDS.find((k) => k === (req.params as any).kind);
+    if (!kind) return bad(reply, "Unknown update");
+    const r = await startUpdate(db, kind, deps);
     return r.ok ? { ok: true } : refuse(reply, r.error ?? "Couldn't do that");
   });
-  app.get("/api/people/membership/progress", async () => ({ progress: membershipProgress() }));
+  app.get("/api/people/birthdays", async (_req, reply) => {
+    try { return await birthdayView(db, deps); } catch (e) { return refuse(reply, (e as Error).message); }
+  });
+  app.get("/api/people/groups", async (_req, reply) => {
+    try { return await groupsView(db, deps); } catch (e) { return refuse(reply, (e as Error).message); }
+  });
+  app.put("/api/people/groups", async (req, reply) => {
+    if (!validGroups(req.body)) return bad(reply, "Each rule needs a field, a value and child or adult");
+    await saveGroups(db, req.body);
+    return { ok: true };
+  });
 
   app.get("/api/people/photos", async () => photosView(db));
   app.post("/api/people/photos/copy", async (req, reply) => {

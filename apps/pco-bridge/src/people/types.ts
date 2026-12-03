@@ -11,7 +11,7 @@ export interface BreezePerson {
   middleName: string;
   familyId: string | null;
   familyRole: "head" | "spouse" | "child" | "other" | null;
-  /** details key -> display value. Keys are field ids, plus "date" (birthdate) and "grade". Pick-lists give the option text. */
+  /** details key -> display value. Keys are field ids, plus "birthdate", "grade" and "family_role". Pick-lists give the option text. */
   fields: Record<string, string>;
   emails: Email[];
   phones: Phone[];
@@ -20,5 +20,5 @@ export interface BreezePerson {
   photo?: string | null;
 }
 
-/** valueKey: where the value lives in BreezePerson.fields (the field id, or "date"/"grade" for those types). */
+/** valueKey: where the value lives in BreezePerson.fields (the field id, or "birthdate"/"grade" for those types). */
 export interface BreezeField { id: string; name: string; type: string; options: string[]; valueKey: string }

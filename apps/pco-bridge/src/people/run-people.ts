@@ -6,12 +6,12 @@ import { getSetting, loadConfig, setSetting } from "../settings";
 import { listPeople, listProfileFields, getPerson } from "./breeze-people";
 import * as PCO from "./pco-people";
 import type { PcoCfg } from "../pco";
-import { defaultFieldMap, defaultValueMap, desiredFor, Desired, FieldMap, ValueMap } from "./mapping";
+import { defaultFieldMap, defaultValueMap, desiredFor, Desired, FieldMap, GroupRules, ValueMap } from "./mapping";
 import { diff, sentAtLink, applyOk, Op, SentState, emailKey, phoneKey, addressKey } from "./diff";
 import { matchPeople } from "./match-people";
 import { flagReason, holdWholeRun, Planned } from "./safety";
 import type { BreezeField, BreezePerson } from "./types";
-import { planHouseholdOps, applyHouseholdOps, HouseholdOp } from "./households";
+import { planHouseholdOps, applyHouseholdOps, applyRoles, HouseholdOp } from "./households";
 
 export interface RunDeps { fetchFn?: FetchFn; sleep?: (ms: number) => Promise<void> }
 export interface PeopleRunResult { ok: boolean; error: string; changed: number; held: number; heldAll: boolean }
@@ -39,13 +39,20 @@ export async function loadMaps(db: Pool, fields: BreezeField[], pcoMemberships: 
   for (const [fid, vm] of defaultValueMap(fields.filter((f) => !valued.has(f.id)), pcoMemberships))
     for (const [bv, pv] of vm) await db.query("INSERT INTO value_map VALUES ($1,$2,$3) ON CONFLICT DO NOTHING", [fid, bv, pv]);
   const saved = new Map<string, string>((await db.query("SELECT breeze_field_id, target FROM field_map")).rows.map((r: any) => [r.breeze_field_id, r.target]));
-  const maps = fields.map((f) => ({ breezeFieldId: f.id, breezeName: f.name, target: saved.get(f.id) ?? "skip", valueKey: f.valueKey, type: f.type, options: f.options }));
+  const maps = fields.map((f) => ({ breezeFieldId: f.id, breezeName: f.name, target: saved.get(f.id) ?? "skip", valueKey: f.valueKey, type: f.type, options: f.options } as FieldMap));
+  const groups = await groupRules(db);
+  if (groups) maps.push({ breezeFieldId: "groups", breezeName: "Adults and children", target: "groups", valueKey: "", type: "", options: [], groups });
   const values: ValueMap = new Map();
   for (const r of (await db.query("SELECT * FROM value_map")).rows) {
     if (!values.has(r.breeze_field_id)) values.set(r.breeze_field_id, new Map());
     values.get(r.breeze_field_id)!.set(r.breeze_value, r.pco_value);
   }
   return { maps, values };
+}
+
+/** The saved child/adult rules; null until someone saves them (then PCO's own value is left alone). */
+export async function groupRules(db: Pool): Promise<GroupRules | null> {
+  try { return JSON.parse((await getSetting(db, "people_groups")) || "null"); } catch { return null; }
 }
 
 async function skipStatuses(db: Pool): Promise<Set<string>> {
@@ -325,7 +332,12 @@ async function run(db: Pool, deps: RunDeps): Promise<PeopleRunResult> {
     }
   }
   if (!(await stillOn())) return finish({ ok: false, error: "Paused", changed, held, heldAll: false }, people.length);
-  try { changed += await applyHouseholdOps(db, cfg.pco, householdOps, deps); }
+  try {
+    changed += await applyHouseholdOps(db, cfg.pco, householdOps, deps);
+    const regrouped = planned.filter((p) => p.pcoId && p.ops.some((o) => o.kind === "patch" && "child" in o.attrs)).map((p) => p.pcoId!);
+    const placed = householdOps.flatMap((o) => (o.kind === "create" ? o.memberPcoIds : o.kind === "add" ? [o.pcoId] : []));
+    await applyRoles(db, cfg.pco, new Set([...regrouped, ...placed]), deps);
+  }
   catch (e) { return finish({ ok: false, error: (e as Error).message, changed, held, heldAll: false }, people.length); }
   // The approved plan is done; anything new from here on needs a fresh OK.
   await setSetting(db, "people_run_approved", "");

@@ -24,6 +24,15 @@ test("existing shared PCO household is adopted, no writes", () => {
   assert.deepEqual(ops, [{ kind: "adopt", familyId: "F1", householdId: "H1", members: ["a", "b"] }]);
 });
 
+test("a household holding only part of the family is adopted and completed, not duplicated", () => {
+  const ops = planHouseholds([p("1", "S", "F1", "head"), p("2", "S", "F1", "spouse"), p("3", "S", "F1", "child")],
+    links([["1", "a"], ["2", "b"], ["3", "c"]]), none, new Map([["a", ["8", "9"]], ["b", ["8"]]]));
+  assert.deepEqual(ops, [
+    { kind: "adopt", familyId: "F1", householdId: "8", members: ["a", "b"] },
+    { kind: "add", familyId: "F1", householdId: "8", pcoId: "c" },
+  ]);
+});
+
 test("moving a person removes and adds", () => {
   const fams = new Map<string, FamilyLink>([
     ["F1", { householdId: "H1", sentMembers: ["a", "b", "c"], sentPrimary: "a" }],

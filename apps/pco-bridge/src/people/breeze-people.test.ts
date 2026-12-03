@@ -52,7 +52,7 @@ test("emails, phones and addresses come out normalised", () => {
   assert.deepEqual(p.phones, [{ number: "(616) 555-0101", kind: "mobile", primary: true }]);
   assert.deepEqual(p.addresses, [{ street: "1 Main St", city: "Marietta", state: "GA", zip: "30062", kind: "home", primary: true }]);
   assert.equal(p.fields["1203833601"], "Member");
-  assert.equal(p.fields.date, "4/2/1960");
+  assert.equal(p.fields.birthdate, "1960-04-02");
   assert.equal(p.fields["2025072037"], "");
 });
 
@@ -79,7 +79,7 @@ test("listProfileFields parses the fixture", async () => {
   const status = fields.find((x: any) => x.name === "Status")!;
   assert.equal(status.type, "multiple_choice");
   assert.ok(status.options.includes("Wish To Join"));
-  assert.equal(fields.find((x: any) => x.type === "birthdate")!.valueKey, "date");
+  assert.equal(fields.find((x: any) => x.type === "birthdate")!.valueKey, "birthdate");
   assert.equal(fields.find((x: any) => x.type === "grade")!.valueKey, "grade");
   assert.equal(status.valueKey, "1203833601");
 });

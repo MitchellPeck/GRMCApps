@@ -3,7 +3,8 @@ import { test, before, beforeEach, after } from "node:test";
 import { Pool } from "pg";
 import Fastify from "fastify";
 import { runPeople, discardHeld } from "./run-people";
-import { membershipView, saveMembership, startMembershipUpdate, membershipProgress } from "./membership";
+import { membershipView, saveMembership } from "./membership";
+import { startUpdate, updateProgress } from "./everyone";
 import { peopleRoutes } from "../routes/people";
 import { resetDb, configure, bzPerson, newPeopleWorld, peopleFetch, pcoRecord, PeopleWorld } from "../testutil";
 import { setSetting } from "../settings";
@@ -30,10 +31,10 @@ beforeEach(async () => {
   );
 });
 const update = async () => {
-  const r = await startMembershipUpdate(pool, deps());
+  const r = await startUpdate(pool, "membership", deps());
   assert.equal(r.ok, true, r.error);
   await r.done;
-  return membershipProgress()!;
+  return updateProgress().membership!;
 };
 
 test("saving field mapping before the first sync doesn't lose the status values", { skip: !url }, async () => {
@@ -90,7 +91,7 @@ test("corrects people the helper wrongly believes are done", { skip: !url }, asy
 
 test("nothing is written while syncing is off", { skip: !url }, async () => {
   await runPeople(pool, deps());
-  const r = await startMembershipUpdate(pool, deps());
+  const r = await startUpdate(pool, "membership", deps());
   assert.equal(r.ok, false);
   assert.equal(w.writes.length, 0);
 });
@@ -104,9 +105,9 @@ test("a value PCO answers OK to but doesn't keep is reported, not recorded as se
     if (init?.method === "PATCH") return new Response(JSON.stringify({ data: { attributes: { membership: null } } }));
     return (real as any)(u, init);
   }) as unknown as FetchFn;
-  const r = await startMembershipUpdate(pool, { fetchFn: drops, sleep: async () => {} });
+  const r = await startUpdate(pool, "membership", { fetchFn: drops, sleep: async () => {} });
   await r.done;
-  const p = membershipProgress()!;
+  const p = updateProgress().membership!;
   assert.equal(p.updated, 0);
   assert.match(p.problems[0], /didn't keep "Member".*\(1 person\)/);
   const l = (await pool.query("SELECT sent FROM person_links WHERE breeze_id = '42'")).rows[0];
@@ -123,10 +124,10 @@ test("pausing stops the update between people", { skip: !url }, async () => {
     if (init?.method === "PATCH") await setSetting(pool, "people_syncing", "off");
     return res;
   }) as unknown as FetchFn;
-  const r = await startMembershipUpdate(pool, { fetchFn: f, sleep: async () => {} });
+  const r = await startUpdate(pool, "membership", { fetchFn: f, sleep: async () => {} });
   await r.done;
-  assert.equal(membershipProgress()!.updated, 1);
-  assert.equal(membershipProgress()!.error, "Paused");
+  assert.equal(updateProgress().membership!.updated, 1);
+  assert.equal(updateProgress().membership!.error, "Paused");
 });
 
 test("routes: view, save, update, progress", { skip: !url }, async () => {
@@ -136,10 +137,10 @@ test("routes: view, save, update, progress", { skip: !url }, async () => {
   assert.equal((await app.inject({ url: "/api/people/membership" })).json().options.length >= 7, true);
   assert.equal((await app.inject({ method: "PUT", url: "/api/people/membership", payload: [{ breezeValue: 3 }] })).statusCode, 400);
   assert.equal((await app.inject({ method: "PUT", url: "/api/people/membership", payload: [{ breezeValue: "Child", pcoValue: "Child" }] })).statusCode, 200);
-  assert.equal((await app.inject({ method: "POST", url: "/api/people/membership/update" })).statusCode, 409);
+  assert.equal((await app.inject({ method: "POST", url: "/api/people/update/membership" })).statusCode, 409);
   await start();
-  assert.equal((await app.inject({ method: "POST", url: "/api/people/membership/update" })).json().ok, true);
-  for (let i = 0; i < 100 && (await app.inject({ url: "/api/people/membership/progress" })).json().progress.running; i++) await new Promise((r) => setTimeout(r, 20));
+  assert.equal((await app.inject({ method: "POST", url: "/api/people/update/membership" })).json().ok, true);
+  for (let i = 0; i < 100 && (await app.inject({ url: "/api/people/update" })).json().membership.running; i++) await new Promise((r) => setTimeout(r, 20));
   assert.equal(membership("502"), "Child");
   await app.close();
 });

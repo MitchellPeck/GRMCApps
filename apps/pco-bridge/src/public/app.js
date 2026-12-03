@@ -245,7 +245,7 @@ function switchTab(id) {
   if (id === 'todo') loadStatus();
   if (id === 'calendars') { loadCalendars(); loadLocations(); }
   if (id === 'settings') loadSettings();
-  if (id === 'people') { loadPeople(); loadMembership(); loadPhotos(); loadFieldMap(); }
+  if (id === 'people') { loadPeople(); upTimers = upTimers || {}; loadMembership(); loadBirthdays(); loadGroups(); loadPhotos(); loadFieldMap(); }
 }
 document.querySelectorAll('.tab').forEach(function (t) { t.addEventListener('click', function () { switchTab(t.dataset.tab); }); });
 // Open a tab from the address (e.g. #people) so it can be bookmarked.
@@ -324,10 +324,10 @@ document.getElementById('p-people').addEventListener('click', function (ev) {
 
 // Membership status
 let msData = null;
-var msTimer; // var: opening the page at #people uses it before this line runs
+var upTimers; // set in switchTab: opening the page at #people runs before this line
 async function loadMembership() {
   const el = document.getElementById('ms-list');
-  msProgress();
+  showUpdate('membership', 'ms-msg');
   try { msData = await api('/api/people/membership'); } catch (e) { msData = null; el.innerHTML = '<div class="alert alert-err">' + esc(e.message) + '</div>'; return; }
   el.innerHTML = '<datalist id="ms-choices">' + msData.choices.map(function (c) { return '<option value="' + esc(c) + '">'; }).join('') + '</datalist>' +
     msData.options.map(function (o, i) {
@@ -335,17 +335,19 @@ async function loadMembership() {
         '<input type="text" list="ms-choices" class="ms-v" data-i="' + i + '" aria-label="Planning Center membership for ' + esc(o.value) + '" value="' + esc(o.pco) + '" placeholder="(leave unchanged)"><span></span></div>';
     }).join('');
 }
-async function msProgress() {
-  clearTimeout(msTimer);
+// One "update everyone" at a time per kind: membership, birthdate, child.
+async function showUpdate(kind, id) {
+  clearTimeout(upTimers[kind]);
   let p;
-  try { p = (await api('/api/people/membership/progress')).progress; } catch (e) { msTimer = setTimeout(msProgress, 5000); return; }
+  try { p = (await api('/api/people/update'))[kind]; } catch (e) { upTimers[kind] = setTimeout(function () { showUpdate(kind, id); }, 5000); return; }
   if (!p) return;
   const n = function (c, t) { return c ? '<br>' + c + ' ' + t : ''; };
-  const head = p.running ? 'Updating membership… ' + p.checked + ' of ' + p.total + ' checked' : p.error ? 'Stopped: ' + esc(p.error) + '. Press the button again to continue.' : p.problems.length ? 'Finished, but some weren\'t accepted.' : 'Finished.';
-  document.getElementById('ms-msg').innerHTML = '<div class="alert ' + (p.error || p.problems.length ? 'alert-warn' : 'alert-info') + '">' + head +
-    '<br>' + p.updated + ' changed, ' + p.already + ' already correct' + n(p.unmapped, 'left unchanged (no membership chosen for their status)') +
+  const head = p.running ? 'Updating… ' + p.checked + ' of ' + p.total + ' checked' : p.error ? 'Stopped: ' + esc(p.error) + '. Press the button again to continue.' : p.problems.length ? 'Finished, but some weren\'t accepted.' : 'Finished.';
+  document.getElementById(id).innerHTML = '<div class="alert ' + (p.error || p.problems.length ? 'alert-warn' : 'alert-info') + '">' + head +
+    '<br>' + p.updated + ' changed, ' + p.already + ' already correct' + n(p.roles, 'household roles corrected') +
+    n(p.unmapped, { membership: 'left unchanged (no membership chosen for their status)', birthdate: 'left unchanged (no birthday in Breeze)', child: 'left unchanged' }[kind]) +
     n(p.missing, 'no longer in Planning Center') + p.problems.map(function (x) { return '<br>' + esc(x); }).join('') + '</div>';
-  if (p.running) msTimer = setTimeout(msProgress, 2000);
+  if (p.running) upTimers[kind] = setTimeout(function () { showUpdate(kind, id); }, 2000);
 }
 async function saveMs(b, andUpdate) {
   if (!msData) return;
@@ -354,15 +356,86 @@ async function saveMs(b, andUpdate) {
   setBtn(b, true, 'Saving…');
   try {
     await api('/api/people/membership', { method: 'PUT', body: rows });
-    if (andUpdate) { await api('/api/people/membership/update', { method: 'POST' }); msProgress(); } else toast('Saved');
+    if (andUpdate) { await api('/api/people/update/membership', { method: 'POST' }); showUpdate('membership', 'ms-msg'); } else toast('Saved');
   } catch (e) { toast(e.message); }
   setBtn(b, false);
 }
 document.getElementById('ms-update').addEventListener('click', function () { saveMs(this, true); });
 document.getElementById('ms-save').addEventListener('click', function () { saveMs(this, false); });
 
+// Birthdays
+async function loadBirthdays() {
+  const el = document.getElementById('bd-list');
+  showUpdate('birthdate', 'bd-msg');
+  let v;
+  try { v = await api('/api/people/birthdays'); } catch (e) { el.innerHTML = '<div class="alert alert-err">' + esc(e.message) + '</div>'; return; }
+  el.innerHTML = '<p><b>' + v.count + ' of ' + v.total + '</b> people have a birthday in Breeze.</p>' +
+    v.examples.map(function (x) { return '<div>' + esc(x.name) + ': ' + esc(x.birthday.replace(/^(\d+)-0?(\d+)-0?(\d+)$/, '$2/$3/$1')) + '</div>'; }).join('');
+}
+document.getElementById('bd-update').addEventListener('click', async function () {
+  if (!confirm('Set everyone\'s Planning Center birthday from Breeze?')) return;
+  setBtn(this, true, 'Starting…');
+  try { await api('/api/people/update/birthdate', { method: 'POST' }); showUpdate('birthdate', 'bd-msg'); } catch (e) { toast(e.message); }
+  setBtn(this, false);
+});
+
+// Adults and children
+var grData;
+async function loadGroups() {
+  showUpdate('child', 'gr-msg');
+  try { grData = await api('/api/people/groups'); } catch (e) { grData = null; document.getElementById('gr-list').innerHTML = '<div class="alert alert-err">' + esc(e.message) + '</div>'; return; }
+  drawGroups();
+}
+function pick(cls, opts, sel, label) {
+  return '<select class="' + cls + '" aria-label="' + label + '">' + opts.map(function (o) { return '<option value="' + esc(o[0]) + '"' + (o[0] === sel ? ' selected' : '') + '>' + esc(o[1]) + '</option>'; }).join('') + '</select>';
+}
+function drawGroups() {
+  const c = grData.counts, kinds = [['child', 'Child'], ['adult', 'Adult']];
+  document.getElementById('gr-list').innerHTML = grData.rules.map(function (r, i) {
+    const f = grData.fields.find(function (x) { return x.id === r.field; }) || { values: [] };
+    return '<div class="gr-row" data-i="' + i + '"><span>If</span>' + pick('gr-f', grData.fields.map(function (x) { return [x.id, x.name]; }), r.field, 'Breeze field') + '<span>is</span>' +
+      '<input type="text" class="gr-v" aria-label="Value" list="gr-o' + i + '" value="' + esc(r.value) + '" placeholder="(anything filled in)"><datalist id="gr-o' + i + '">' +
+      f.values.map(function (v) { return '<option value="' + esc(v) + '">'; }).join('') + '</datalist><span>→</span>' + pick('gr-g', kinds, r.group, 'Adult or child') +
+      '<button class="btn btn-secondary btn-sm" data-grdel="' + i + '" aria-label="Remove rule">Remove</button></div>';
+  }).join('') + '<div class="gr-row"><span>Everyone else</span>' + pick('gr-else', kinds.concat([['leave', 'Leave unchanged']]), grData.otherwise, 'Everyone else') +
+    '<button class="btn btn-secondary btn-sm" data-gradd="1">Add rule</button></div>' +
+    '<p class="muted">' + (grData.saved ? 'Saved rules' : 'Suggested rules (not saved yet)') + ': ' + c.child + ' children, ' + c.adult + ' adults' + (c.leave ? ', ' + c.leave + ' left unchanged' : '') + '.</p>';
+}
+function readGroups() {
+  grData.rules = Array.from(document.querySelectorAll('.gr-row[data-i]')).map(function (r) {
+    return { field: r.querySelector('.gr-f').value, value: r.querySelector('.gr-v').value.trim(), group: r.querySelector('.gr-g').value };
+  });
+  grData.otherwise = document.querySelector('.gr-else').value;
+}
+document.getElementById('gr-list').addEventListener('click', function (ev) {
+  const b = ev.target.closest('button'); if (!b) return;
+  readGroups();
+  if (b.dataset.gradd) grData.rules.push({ field: grData.fields[0].id, value: '', group: 'child' }); else grData.rules.splice(Number(b.dataset.grdel), 1);
+  drawGroups();
+});
+document.getElementById('gr-list').addEventListener('change', function (ev) {
+  if (ev.target.classList.contains('gr-f')) { readGroups(); drawGroups(); } // offer the new field's values
+});
+async function saveGr(b, andUpdate) {
+  if (!grData) return;
+  readGroups();
+  setBtn(b, true, 'Saving…');
+  try {
+    await api('/api/people/groups', { method: 'PUT', body: { rules: grData.rules, otherwise: grData.otherwise } });
+    await loadGroups();
+    const c = grData.counts;
+    if (andUpdate && confirm('Update Planning Center: ' + c.child + ' children and ' + c.adult + ' adults?')) {
+      await api('/api/people/update/child', { method: 'POST' });
+      showUpdate('child', 'gr-msg');
+    }
+  } catch (e) { toast(e.message); }
+  setBtn(b, false);
+}
+document.getElementById('gr-update').addEventListener('click', function () { saveGr(this, true); });
+document.getElementById('gr-save').addEventListener('click', function () { saveGr(this, false); });
+
 // Photos
-var phTimer; // var for the same reason as msTimer
+var phTimer; // var for the same reason as upTimers
 async function loadPhotos() {
   clearTimeout(phTimer);
   let v;
@@ -398,7 +471,7 @@ async function loadFieldMap() {
   try { fieldData = await api('/api/people/fields'); } catch (e) { el.innerHTML = '<div class="alert alert-err">' + esc(e.message) + '</div>'; return; }
   document.getElementById('fm-msg').innerHTML = fieldData.errors.map(function (e) { return '<div class="alert alert-warn">' + esc(e) + '</div>'; }).join('');
   el.innerHTML = fieldData.fields.map(function (f, i) {
-    return '<div class="map-row"><div><b>' + esc(f.breezeName) + '</b> <small class="muted">' + esc(f.type) + '</small></div><div></div>' +
+    return '<div class="map-row"><div><b>' + (f.type === 'birthdate' ? 'Birthday</b> <small class="muted">called “' + esc(f.breezeName) + '” in Breeze' : esc(f.breezeName) + '</b> <small class="muted">' + esc(f.type)) + '</small></div><div></div>' +
       '<select class="fm-t" data-i="' + i + '">' + fieldData.targets.map(function (t) {
         return '<option value="' + esc(t.value) + '"' + (t.value === f.target ? ' selected' : '') + '>' + esc(t.label) + '</option>';
       }).join('') + '</select></div>';

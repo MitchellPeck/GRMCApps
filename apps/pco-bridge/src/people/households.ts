@@ -34,9 +34,16 @@ export function planHouseholds(
     if (!link) {
       if (members.length < 2) continue;
       const head = links.get(primaryOf(members).breezeId)!;
-      const shared = ids.map((id) => new Set(pcoHouseholdsOf.get(id) ?? []))
-        .reduce((acc, s) => new Set([...acc].filter((h) => s.has(h))));
-      if (shared.size === 1) ops.push({ kind: "adopt", familyId, householdId: [...shared][0], members: ids });
+      // The earlier import may have made this household already, perhaps without everyone in it:
+      // use the one holding the most of the family (at least two), never make a second.
+      const inside = new Map<string, string[]>();
+      for (const id of ids) for (const h of pcoHouseholdsOf.get(id) ?? []) inside.set(h, [...(inside.get(h) ?? []), id]);
+      const best = [...inside].filter(([, m]) => m.length >= 2)
+        .sort(([h1, m1], [h2, m2]) => m2.length - m1.length || Number(h1) - Number(h2))[0];
+      if (best) {
+        ops.push({ kind: "adopt", familyId, householdId: best[0], members: best[1] });
+        for (const id of ids) if (!best[1].includes(id)) ops.push({ kind: "add", familyId, householdId: best[0], pcoId: id });
+      }
       else ops.push({ kind: "create", familyId, name: `${primaryOf(members).lastName || members[0].lastName} Household`, memberPcoIds: ids, primaryPcoId: head });
       continue;
     }
@@ -113,4 +120,21 @@ export async function applyHouseholdOps(db: Pool, cfg: PcoCfg, ops: HouseholdOp[
   }
   for (const id of new Set(ops.map((o) => o.familyId))) if (!failed.has(id)) await db.query("DELETE FROM people_errors WHERE breeze_id = $1", [`family:${id}`]);
   return writes;
+}
+
+/** Household roles (child / adult) for the households of these people, from what was last sent. */
+export async function applyRoles(db: Pool, cfg: PcoCfg, pcoIds: Set<string>, deps: import("../pco").PcoDeps): Promise<void> {
+  if (!pcoIds.size) return;
+  const childOf = new Map<string, boolean>((await db.query("SELECT pco_id, sent->'attrs'->'child' AS child FROM person_links")).rows
+    .filter((r: any) => typeof r.child === "boolean").map((r: any) => [r.pco_id, r.child]));
+  for (const [familyId, f] of await loadFamilies(db)) {
+    if (!f.sentMembers.some((id) => pcoIds.has(id) && childOf.has(id))) continue;
+    try { await PCO.setHouseholdRoles(cfg, f.householdId, childOf, deps); }
+    catch (e) {
+      const msg = (e as Error).message;
+      if (/too busy|Couldn't reach/.test(msg)) throw e;
+      await db.query(`INSERT INTO people_errors (breeze_id, message) VALUES ($1,$2)
+        ON CONFLICT (breeze_id) DO UPDATE SET message = $2, at = now()`, [`family:${familyId}`, `Household role: ${msg}`]);
+    }
+  }
 }

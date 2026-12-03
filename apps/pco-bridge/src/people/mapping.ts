@@ -2,10 +2,24 @@
 import type { Address, BreezeField, BreezePerson, Email, Phone } from "./types";
 
 /** valueKey/type/options come from Breeze's live profile; target from the saved field_map. */
-export interface FieldMap { breezeFieldId: string; breezeName: string; target: string; valueKey: string; type: string; options: string[] }
+export interface FieldMap { breezeFieldId: string; breezeName: string; target: string; valueKey: string; type: string; options: string[]; groups?: GroupRules }
 export type ValueMap = Map<string, Map<string, string>>; // breezeFieldId -> Breeze option -> PCO value
 
-export type AttrValue = string | number | null;
+/**
+ * Who is a child: the first rule that fits decides. field: a key of BreezePerson.fields;
+ * value "" means anything filled in.
+ */
+export interface GroupRules { rules: Array<{ field: string; value: string; group: "child" | "adult" }>; otherwise: "child" | "adult" | "leave" }
+export function groupOf(p: BreezePerson, g: GroupRules): "child" | "adult" | "leave" {
+  const hit = g.rules.find((r) => {
+    const raw = (p.fields[r.field] ?? "").trim().toLowerCase();
+    const want = r.value.trim().toLowerCase();
+    return want === "" ? raw !== "" : raw === want || `, ${raw}, `.includes(`, ${want}, `);
+  });
+  return hit ? hit.group : g.otherwise;
+}
+
+export type AttrValue = string | number | boolean | null;
 export interface Desired {
   attrs: Record<string, AttrValue>;
   custom: Record<string, string>;
@@ -57,7 +71,7 @@ function isoDate(v: string): string | null {
   const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(v) ?? null;
   const iso = m ? `${m[3]}-${m[1].padStart(2, "0")}-${m[2].padStart(2, "0")}` : /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null;
   // A real calendar date only: 13/45/2020 would be refused by PCO and block the person's other changes.
-  if (!iso) return null;
+  if (!iso || Number(iso.slice(0, 4)) < 1850) return null;
   const d = new Date(`${iso}T00:00:00Z`);
   return !isNaN(d.getTime()) && d.toISOString().slice(0, 10) === iso ? iso : null;
 }
@@ -80,7 +94,14 @@ export function desiredFor(p: BreezePerson, maps: FieldMap[], values: ValueMap):
     if (m.target === "emails") { d.emails = p.emails; continue; }
     if (m.target === "phones") { d.phones = p.phones; continue; }
     if (m.target === "addresses") { d.addresses = p.addresses; continue; }
-    const raw = (p.fields[m.valueKey] ?? "").trim();
+    if (m.groups) {
+      const g = groupOf(p, m.groups);
+      if (g !== "leave") d.attrs.child = g === "child";
+      continue;
+    }
+    const raw = (p.fields[m.valueKey] || p.fields[m.breezeFieldId] || "").trim().replace(/^0000-00-00$/, "");
+    // A missing birthday in Breeze isn't a reason to erase one in Planning Center.
+    if (raw === "" && m.target === "attr:birthdate") continue;
     let value: AttrValue = raw === "" ? null : raw;
     if (value !== null && (m.options.length || m.target === "membership")) {
       const mapped = values.get(m.breezeFieldId)?.get(raw);

@@ -97,6 +97,20 @@ test("emails/phones/addresses pass through; a skipped kind is unmanaged (null)",
   assert.equal(d.addresses!.length, 1);
 });
 
+test("the birthday is Breeze's birthdate, not its copy of another date field", async () => {
+  const { maps, values } = await setup();
+  assert.equal(desiredFor(parsePerson(bzPerson("1")), maps, values).attrs.birthdate, "1960-04-02");
+});
+
+test("no birthday in Breeze leaves Planning Center's alone", async () => {
+  const { maps, values } = await setup();
+  for (const birth of ["", "0000-00-00"]) {
+    const d = desiredFor(parsePerson(bzPerson("1", { birth })), maps, values);
+    assert.equal("birthdate" in d.attrs, false);
+    assert.deepEqual(d.warnings, []);
+  }
+});
+
 test("impossible dates are refused", async () => {
   const { maps, values } = await setup();
   const d = desiredFor(parsePerson(bzPerson("1", { birth: "13/45/2020" })), maps, values);
