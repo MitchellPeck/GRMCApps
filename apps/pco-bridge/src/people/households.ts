@@ -147,7 +147,7 @@ export async function applyRoles(db: Pool, cfg: PcoCfg, deps: import("../pco").P
     const mine = f.sentMembers.filter((id) => due.has(id));
     if (!mine.some((id) => groups.has(id))) continue;
     try {
-      await PCO.setHouseholdRoles(cfg, f.householdId, groups, deps);
+      await PCO.setHouseholdRoles(cfg, f.householdId, groups, deps, (id) => !due.has(id));
       await db.query("DELETE FROM people_errors WHERE breeze_id = $1 AND message LIKE 'Household role:%'", [`family:${familyId}`]);
     } catch (e) {
       const msg = (e as Error).message;

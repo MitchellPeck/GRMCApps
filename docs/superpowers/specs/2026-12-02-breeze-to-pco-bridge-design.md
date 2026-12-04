@@ -622,3 +622,6 @@ reason).
   the sync uses; the other is listed for merging in PCO (its API can't merge profiles).
 - **PCO refuses "adult" beside "parent_guardian" in one household**, even in passing, so
   adults step through `other_adult`, and adults the rules don't cover become parents too.
+- **Adult/child set by hand in PCO stands:** if PCO differs from what the sync last set, a
+  person changed it, so neither the update button nor the background sync changes it back.
+  It moves again only when the rules' answer for that person changes.

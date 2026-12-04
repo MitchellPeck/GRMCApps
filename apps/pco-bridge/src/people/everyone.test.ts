@@ -185,3 +185,39 @@ test("a couple listed as adults both become parent/guardian, with someone the sy
   assert.deepEqual(w.households.get("7")!.roles, { "501": "parent_guardian", "502": "child_or_dependent", "503": "parent_guardian", "599": "parent_guardian" });
   assert.equal((await go("child")).roles, 0);
 });
+
+test("someone marked as a child by hand in Planning Center stays one, whatever runs next", { skip: !url }, async () => {
+  await saveGroups(pool, rules);
+  await go("child");
+  await runPeople(pool, deps()); await runPeople(pool, deps());
+  // By hand: Mary is a child, and Ann (no household role rule of her own) is an "other adult".
+  w.pco.get("501").attributes.child = true;
+  w.households.get("7")!.roles!["501"] = "child_or_dependent";
+  const p = await go("child");
+  assert.deepEqual([attr("501", "child"), w.households.get("7")!.roles!["501"]], [true, "child_or_dependent"]);
+  assert.deepEqual([p.updated, p.kept], [0, 1]);
+  // The background retry of someone else in the home doesn't touch her either.
+  await setSetting(pool, "people_roles_due", JSON.stringify(["502", "501"]));
+  await runPeople(pool, deps());
+  assert.deepEqual([attr("501", "child"), w.households.get("7")!.roles!["501"]], [true, "child_or_dependent"]);
+});
+
+test("a household role changed by hand stays, even when only the role was changed", { skip: !url }, async () => {
+  await saveGroups(pool, rules);
+  await go("child");
+  for (const role of ["other_adult", "child_or_dependent"]) {
+    w.households.get("7")!.roles!["501"] = role;
+    await go("child");
+    await setSetting(pool, "people_roles_due", JSON.stringify(["502"]));
+    await runPeople(pool, deps());
+    assert.equal(w.households.get("7")!.roles!["501"], role);
+  }
+});
+
+test("a child the rules newly make an adult is still changed", { skip: !url }, async () => {
+  await saveGroups(pool, rules);
+  await go("child");
+  await saveGroups(pool, { rules: [], otherwise: "adult" });
+  await go("child");
+  assert.deepEqual([attr("502", "child"), w.households.get("7")!.roles!["502"]], [false, "parent_guardian"]);
+});

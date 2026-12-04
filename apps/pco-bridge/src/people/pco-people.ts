@@ -185,16 +185,19 @@ const ROLES: Record<Group, string> = { child: "child_or_dependent", adult: "pare
 
 /**
  * Makes members' household roles agree with the rules; returns how many changed. Members not in
- * `groups` are left alone, except that PCO refuses "adult" beside "parent_guardian": there, they
+ * `groups`, or that `keep` says to keep, are left alone, except that PCO refuses "adult" beside "parent_guardian": there, they
  * become parents/guardians too (as PCO itself did when it introduced that role). For the same
  * reason adults step through "other_adult", so the two never meet along the way.
  */
-export async function setHouseholdRoles(cfg: PcoCfg, householdId: string, groups: Map<string, Group>, deps: PcoDeps = {}): Promise<number> {
+export async function setHouseholdRoles(cfg: PcoCfg, householdId: string, groups: Map<string, Group>, deps: PcoDeps = {}, keep: (personId: string, role: string) => boolean = () => false): Promise<number> {
   const base = `/people/v2/households/${encodeURIComponent(householdId)}/household_memberships`;
-  const { data } = await getAll(cfg, `${base}?per_page=100`, deps);
+  const { data, included } = await getAll(cfg, `${base}?include=person&per_page=100`, deps);
+  const childOf = new Map<string, boolean>(included.filter((x: any) => x.type === "Person" && typeof x.attributes?.child === "boolean").map((x: any) => [s(x.id), x.attributes.child]));
   const members = data.map((m: any) => {
-    const role = s(m.attributes?.household_role), group = groups.get(s(m.relationships?.person?.data?.id));
-    return { id: s(m.id), role, want: group ? ROLES[group] : role };
+    const pid = s(m.relationships?.person?.data?.id), role = s(m.attributes?.household_role), group = groups.get(pid);
+    // The profile is always set before the role, so one that disagrees was changed by hand.
+    const byHand = !!group && childOf.has(pid) && childOf.get(pid) !== (group === "child");
+    return { id: s(m.id), role, want: group && !byHand && !keep(pid, role) ? ROLES[group] : role };
   });
   if (members.some((m) => m.want === ROLES.adult)) for (const m of members) if (m.want === "adult") m.want = ROLES.adult;
   const set = async (m: { id: string; role: string }, role: string) => {

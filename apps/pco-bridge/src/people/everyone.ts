@@ -19,6 +19,7 @@ export interface Progress {
   updated: number; already: number;
   unmapped: number; // nothing to set for them
   missing: number;  // linked, but PCO no longer has that person
+  kept: number;     // changed by hand in PCO, left that way (child only)
   roles: number;    // household roles corrected (child only)
   removed: number;  // of updated: birthdays taken out (birthdate only)
   problems: string[]; error: string;
@@ -53,7 +54,7 @@ export async function startUpdate(db: Pool, kind: Kind, deps: RunDeps = {}): Pro
     }
   } catch (e) { return no((e as Error).message); }
   if (!lockPeople()) return no("A people sync is running — try again in a few minutes");
-  const p: Progress = { running: true, total: 0, checked: 0, updated: 0, already: 0, unmapped: 0, missing: 0, roles: 0, removed: 0, problems: [], error: "" };
+  const p: Progress = { running: true, total: 0, checked: 0, updated: 0, already: 0, unmapped: 0, missing: 0, kept: 0, roles: 0, removed: 0, problems: [], error: "" };
   progress[kind] = p;
   const done = update(db, cfg, kind, p, deps)
     .catch((e) => { p.error = (e as Error).message; })
@@ -110,6 +111,8 @@ async function update(db: Pool, cfg: { breeze: any; pco: PcoCfg }, kind: Kind, p
     if (!now) { p.missing++; continue; }
     const attrs = { [kind]: value };
     const had = kind === "membership" ? now.membership : now.attrs[kind];
+    // Not what the helper last left there: someone changed it in PCO, and that stands.
+    if (kind === "child" && "child" in r.sent.attrs && !!r.sent.attrs.child !== !!had && !!had !== !!value) { p.kept++; continue; }
     const differs = norm(had) !== norm(value) && !(kind === "child" && !had && !value);
     if (differs) {
       try { await PCO.patchPerson(cfg.pco, r.pco_id, attrs, deps); }
@@ -126,11 +129,18 @@ async function update(db: Pool, cfg: { breeze: any; pco: PcoCfg }, kind: Kind, p
   // the regular sync tries the others again.
   const groups = new Map([...grouped].map(([id, g]) => [id, g.group]));
   const failed = new Set<string>();
+  // role_set: the role is known to have gone in, so a different one now was chosen by hand. Before
+  // that was recorded, only a switch between child and adult can be told apart from an old import.
+  const keep = (id: string, role: string) => {
+    const g = grouped.get(id);
+    return !!g && role !== "" && (g.sent.attrs.role_set === g.group ||
+      (g.sent.attrs.household_role === g.group && (role === "child_or_dependent") !== (g.group === "child")));
+  };
   for (const h of new Set([...groups.keys()].flatMap((id) => pco.get(id)!.householdIds))) {
     if (await paused()) return;
-    try { p.roles += await PCO.setHouseholdRoles(cfg.pco, h, groups, deps); } catch (e) { failed.add(h); problem(e, (n) => `${n} ${n === 1 ? "household" : "households"}`); }
+    try { p.roles += await PCO.setHouseholdRoles(cfg.pco, h, groups, deps, keep); } catch (e) { failed.add(h); problem(e, (n) => `${n} ${n === 1 ? "household" : "households"}`); }
   }
   for (const [id, g] of grouped)
-    if (g.sent.attrs.household_role !== g.group && !pco.get(id)!.householdIds.some((h) => failed.has(h)))
-      await saveSent(db, g.breezeId, applyOk(g.sent, { kind: "patch", attrs: { household_role: g.group } }));
+    if ((g.sent.attrs.household_role !== g.group || g.sent.attrs.role_set !== g.group) && !pco.get(id)!.householdIds.some((h) => failed.has(h)))
+      await saveSent(db, g.breezeId, applyOk(g.sent, { kind: "patch", attrs: { household_role: g.group, role_set: g.group } }));
 }

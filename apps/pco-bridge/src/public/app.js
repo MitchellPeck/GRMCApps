@@ -344,7 +344,7 @@ async function showUpdate(kind, id) {
   const n = function (c, t) { return c ? '<br>' + c + ' ' + t : ''; };
   const head = p.running ? 'Updating… ' + p.checked + ' of ' + p.total + ' checked' : p.error ? 'Stopped: ' + esc(p.error) + '. Press the button again to continue.' : p.problems.length ? 'Finished, but some weren\'t accepted.' : 'Finished.';
   document.getElementById(id).innerHTML = '<div class="alert ' + (p.error || p.problems.length ? 'alert-warn' : 'alert-info') + '">' + head +
-    '<br>' + p.updated + ' changed, ' + p.already + ' already correct' + n(p.removed, 'of those had their birthday removed (none in Breeze)') + n(p.roles, 'household roles corrected') +
+    '<br>' + p.updated + ' changed, ' + p.already + ' already correct' + n(p.kept, 'kept as you set them in Planning Center') + n(p.removed, 'of those had their birthday removed (none in Breeze)') + n(p.roles, 'household roles corrected') +
     n(p.unmapped, { membership: 'left unchanged (no membership chosen for their status)', birthdate: 'left unchanged (Breeze\'s birthday isn\'t a date)', child: 'left unchanged' }[kind]) +
     n(p.missing, 'no longer in Planning Center') + p.problems.map(function (x) { return '<br>' + esc(x); }).join('') + '</div>';
   if (p.running) upTimers[kind] = setTimeout(function () { showUpdate(kind, id); }, 2000);

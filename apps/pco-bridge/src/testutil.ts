@@ -193,7 +193,8 @@ export function peopleFetch(w: PeopleWorld): FetchFn {
       const refuseMix = () => json({ errors: [{ title: "Validation Error", detail: "A household cannot have both adults and parent/guardians." }] }, 422);
       if (path.endsWith(m[1]) && method === "GET") return json({ data: { id: m[1], relationships: { primary_contact: { data: { id: h.primary } } } } });
       if (path.endsWith("household_memberships") && method === "GET")
-        return json({ data: h.members.map((pid) => ({ id: "hm" + pid, attributes: { household_role: h.roles?.[pid] ?? "adult", person_name: `${w.pco.get(pid)?.attributes.first_name} ${w.pco.get(pid)?.attributes.last_name}` }, relationships: { person: { data: { id: pid } } } })), links: {} });
+        return json({ data: h.members.map((pid) => ({ id: "hm" + pid, attributes: { household_role: h.roles?.[pid] ?? "adult", person_name: `${w.pco.get(pid)?.attributes.first_name} ${w.pco.get(pid)?.attributes.last_name}` }, relationships: { person: { data: { id: pid } } } })),
+          included: h.members.filter((pid) => w.pco.has(pid)).map((pid) => ({ type: "Person", id: pid, attributes: w.pco.get(pid).attributes })), links: {} });
       if (path.endsWith("household_memberships") && method === "POST") {
         const pid = body.data.relationships.person.data.id, role = body.data.attributes?.household_role;
         if (mixed({ [pid]: role ?? "adult" })) return refuseMix();
