@@ -210,7 +210,19 @@ document.getElementById('loc-list').addEventListener('click', async function (ev
 });
 
 // ── Settings ────────────────────────────────────────────────────────────────
+// The connections are a hub administrator's (the server refuses anyone else):
+// for everyone else those boxes are greyed out and left out of what Save sends.
+const CONNECTION_BOXES = ['s-sub', 's-bkey', 's-pid', 's-psec'];
+let isHubAdmin = null; // not asked yet
+async function lockConnections() {
+  if (isHubAdmin === null) {
+    try { isHubAdmin = !!(await api('/api/me')).isAdmin; } catch (e) { isHubAdmin = false; }
+  }
+  document.getElementById('set-admin-note').hidden = isHubAdmin;
+  CONNECTION_BOXES.forEach(function (id) { document.getElementById(id).disabled = !isHubAdmin; });
+}
 async function loadSettings() {
+  await lockConnections();
   let s;
   try { s = await api('/api/settings'); } catch (e) { document.getElementById('set-msg').innerHTML = '<div class="alert alert-err">' + esc(e.message) + '</div>'; return; }
   document.getElementById('s-sub').value = s.breezeSubdomain;
@@ -222,10 +234,10 @@ async function loadSettings() {
 document.getElementById('btn-set').addEventListener('click', async function () {
   const b = this; setBtn(b, true, 'Saving…');
   const body = {
-    breezeSubdomain: document.getElementById('s-sub').value.trim() || undefined,
-    breezeApiKey: document.getElementById('s-bkey').value,
-    pcoAppId: document.getElementById('s-pid').value,
-    pcoSecret: document.getElementById('s-psec').value,
+    breezeSubdomain: isHubAdmin ? document.getElementById('s-sub').value.trim() || undefined : undefined,
+    breezeApiKey: isHubAdmin ? document.getElementById('s-bkey').value : undefined,
+    pcoAppId: isHubAdmin ? document.getElementById('s-pid').value : undefined,
+    pcoSecret: isHubAdmin ? document.getElementById('s-psec').value : undefined,
     timezone: document.getElementById('s-tz').value.trim() || undefined,
     horizonMonths: parseInt(document.getElementById('s-hz').value, 10) || undefined,
   };
