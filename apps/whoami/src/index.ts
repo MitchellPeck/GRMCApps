@@ -38,6 +38,10 @@ app.get("/", async (req, reply) => {
     email: req.headers["x-auth-email"] ?? null,
     name: req.headers["x-auth-name"] ?? null,
     roles: req.headers["x-auth-roles"] ?? null,
+    // Whether the hub signed the above (AUTH_HEADER_SECRET is set on the hub and
+    // Traefik passes the signature on). Check this before turning on
+    // AUTH_HEADER_ENFORCE. The signature itself is never shown.
+    signed: Boolean(req.headers["x-auth-signature"] && req.headers["x-auth-timestamp"]),
   };
 
   reply.type("text/html").send(`<!doctype html>

@@ -42,9 +42,19 @@ document.querySelectorAll('.tab').forEach(function(t){
 });
 
 // ── Identity ────────────────────────────────────────────────────────────────
+// Only a hub administrator can change the approver roster (the server refuses
+// anyone else), so everyone else sees the list without the controls.
+var isHubAdmin=false;
+function applyRosterAccess(){
+  document.getElementById('roster-add').hidden=!isHubAdmin;
+  document.getElementById('roster-admin-note').hidden=isHubAdmin;
+}
 function loadMe(){
   api('/api/me').then(function(m){
     document.getElementById('me-label').textContent = m.name || m.email || '';
+    isHubAdmin=!!m.isAdmin;
+    applyRosterAccess();
+    if(document.getElementById('p-settings').classList.contains('active')) loadRoster();
   }).catch(function(){});
 }
 
@@ -194,14 +204,17 @@ function loadRoster(){
     el.innerHTML = res.roster.map(function(p){
       return '<div class="roster-row'+(p.active?'':' off')+'">'
         +'<div><div class="roster-name">'+esc(p.name)+'</div><div class="roster-email">'+esc(p.email)+'</div></div>'
-        +'<button class="btn-sm" onclick="toggleRoster('+p.id+','+(!p.active)+')">'+(p.active?'Deactivate':'Reactivate')+'</button>'
+        +(isHubAdmin ? '<button class="btn-sm" onclick="toggleRoster('+p.id+','+(!p.active)+')">'+(p.active?'Deactivate':'Reactivate')+'</button>' : (p.active?'':'<span class="hint">Inactive</span>'))
         +'</div>';
     }).join('');
   });
 }
 
 function toggleRoster(id, active){
-  api('/api/roster/'+id, { method:'POST', body:{ active:active } }).then(function(){ loadRoster(); });
+  api('/api/roster/'+id, { method:'POST', body:{ active:active } }).then(function(res){
+    msg('roster-msg','err', res && res.ok===false ? res.error : '');
+    loadRoster();
+  });
 }
 
 document.getElementById('btn-roster').addEventListener('click', function(){

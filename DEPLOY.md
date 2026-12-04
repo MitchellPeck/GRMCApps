@@ -151,6 +151,160 @@ agent — and Docker — to be running after a reboot. Logs land in
 
 ---
 
+## Signed identity headers
+
+The hub tells each app who is asking through `X-Auth-*` headers. With a shared
+secret set, the hub also signs them (`X-Auth-Signature`, `X-Auth-Timestamp`),
+and an app can refuse anything that did not come through the hub's sign-in, so
+another container on the Docker network cannot simply claim to be someone.
+
+There are two settings in the host's `.env`, and they go in **in two steps**:
+
+- `AUTH_HEADER_SECRET` — the shared secret. With it set, the hub signs. Nothing
+  is refused yet.
+- `AUTH_HEADER_ENFORCE=1` — the apps refuse unsigned or wrongly signed requests
+  (401). Only turn this on once step 1 is confirmed working.
+
+With neither set, everything behaves exactly as it did before.
+
+**Step 1 — sign (safe, nothing is refused).**
+
+1. Merge to `main`. Auto-deploy applies the compose and Traefik changes.
+2. Build and push the hub, all six apps (approvals, expenses, meeting-minutes,
+   narthex-tv, pco-bridge, social-posts) and whoami, the usual way. Wait for
+   Watchtower to pick them up.
+3. On the always-on Mac, add the secret to `.env` and re-apply (`.env` is not
+   in git, so auto-deploy will not do this for you):
+
+   ```bash
+   openssl rand -hex 32          # paste the result into .env as AUTH_HEADER_SECRET=...
+   docker compose -f docker-compose.yml -f docker-compose.remote.yml up -d
+   ```
+
+4. Check: open `https://whoami.<BASE_DOMAIN>` signed in. It should show
+   `"signed": true`. If it shows `false`, stop here: the hub image is old, the
+   secret did not reach the hub, or Traefik has not reloaded
+   `traefik/dynamic/middlewares.yml`.
+
+**Step 2 — enforce.**
+
+1. Add `AUTH_HEADER_ENFORCE=1` to `.env` and run the same `up -d`.
+2. Check each app opens and saves; that the narthex TV still plays (the player
+   page and `/api/player/*` carry their own token and are left open, as is the
+   playout port on `127.0.0.1:3010`); and that the Social Posts links that carry
+   a token still answer (the Claude connector `/mcp/…`, the calendar feed
+   `/ical/…`, the Grace Notes link `/gn/…`).
+
+**Going back:** remove the `AUTH_HEADER_ENFORCE` line and run `up -d` again.
+
+Things to know:
+
+- Enforce **without** a secret refuses every signed-in request (401). Set the
+  secret first.
+- Changing the secret: change it in `.env`, `up -d`. The hub and the apps
+  restart together, so there is at most a few seconds of 401s.
+- A signature is good for five minutes, so the host's clock matters only if the
+  containers disagree with each other, which on one machine they do not.
+- An app that is still on an old image ignores both settings.
+
+---
+
+## Backups
+
+`scripts/backup.sh` takes a full backup of the running stack on the always-on
+Mac: every database (`pg_dumpall` inside the postgres container), a tarball of
+each data volume (`minutesdata`, `narthextvdata`, `socialpostsdata`,
+`letsencrypt`), and `config.tgz` (`.env`, `secrets/`, the tunnel config). Each
+run is one dated folder with a `SHA256SUMS`; the stack keeps running.
+
+> A backup holds every secret and all the data. Keep the folder private, and
+> only send it off the machine to somewhere encrypted.
+
+```bash
+# on the always-on Mac
+./scripts/backup.sh                      # take one now
+./scripts/backup.sh --verify ~/GRMCApps-backups/20261204-023000   # re-check one
+./scripts/install-backup.sh              # every night at 02:30 (launchd)
+# GRMC_BACKUP_HOUR=4 GRMC_BACKUP_MINUTE=15 ./scripts/install-backup.sh
+./scripts/install-backup.sh --uninstall
+```
+
+Like auto-deploy it is a LaunchAgent, so the Mac must be logged in and Docker
+running. Logs land in `backup.log` at the repo root.
+
+Settings go in `secrets/backup.env` (gitignored; `KEY=value` lines, read as
+text) or in the environment:
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `GRMC_BACKUP_DIR` | `~/GRMCApps-backups` | where backups go |
+| `GRMC_BACKUP_KEEP` | `14` | how many to keep (the newest is always kept) |
+| `GRMC_BACKUP_KEEP_DAYS` | `0` | also remove backups older than this many days (0 = off) |
+| `GRMC_BACKUP_VOLUMES` | the four above | which volumes to save |
+| `GRMC_BACKUP_CONFIG` | `1` | `0` leaves `.env` and `secrets/` out |
+| `GRMC_BACKUP_OFFSITE_CMD` | none | a command run after each good backup |
+
+**A backup on the same disk is not a backup.** Set `GRMC_BACKUP_OFFSITE_CMD` to
+copy each one off the machine. The command gets `GRMC_BACKUP_PATH` (the new
+folder), `GRMC_BACKUP_NAME` and `GRMC_BACKUP_ROOT`. For example, with an rclone
+*crypt* remote set up on the host (`rclone config`; its credentials stay in
+rclone's own config, never in this repo), this line in `secrets/backup.env`:
+
+```
+GRMC_BACKUP_OFFSITE_CMD=rclone copy "$GRMC_BACKUP_PATH" "offsite-crypt:grmcapps/$GRMC_BACKUP_NAME"
+```
+
+If the off-machine copy fails, the local backup is kept and the run ends with
+an error in `backup.log`. Nothing alerts you, so look at the log now and then,
+and do a test restore of the database once in a while.
+
+### Restoring from a backup
+
+This puts the host back to how it was when the backup was taken. Everything
+written since is lost. On a new Mac, do "Prepare the new Mac" below first.
+
+```bash
+cd ~/GRMCApps
+B=~/GRMCApps-backups/20261204-023000        # the backup to restore
+
+# 1. Check it is whole.
+./scripts/backup.sh --verify "$B"
+
+# 2. Stop the stack.
+docker compose -f docker-compose.yml -f docker-compose.remote.yml down
+
+# 3. Config (only if .env / secrets are missing or wrong on this machine).
+tar -xzf "$B/config.tgz" -C .
+
+# 4. Databases. Start postgres alone, then load the dump.
+docker compose up -d postgres
+docker compose exec -T postgres sh -c 'until pg_isready -U "$POSTGRES_USER"; do sleep 1; done'
+gunzip -c "$B/postgres.sql.gz" | docker compose exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d postgres'
+
+# 5. Data volumes (replaces what is in each).
+source scripts/lib/migrate-lib.sh
+P="$(compose_project_name "$PWD")"
+for v in minutesdata narthextvdata socialpostsdata letsencrypt; do
+  docker volume rm "${P}_${v}" 2>/dev/null || true
+  volume_restore "$P" "$v" "$B/$v.tgz"
+done
+
+# 6. Start everything.
+docker compose -f docker-compose.yml -f docker-compose.remote.yml up -d
+```
+
+About step 4: the dump drops and recreates each database and role, so it works
+on a fresh `pgdata` volume and over an existing one. Two errors are expected
+and harmless: `current user cannot be dropped` and `role "postgres" already
+exists`. Anything else, stop and read it. If the postgres password in the
+restored `.env` differs from the one the volume was created with, the dump sets
+it to the backup's.
+
+Then sign in at the hub and open each app. Meeting recordings, TV media and
+sermon recordings should be there.
+
+---
+
 ## Moving the stack to a new Mac
 
 Everything that makes the always-on Mac *the* host is either gitignored

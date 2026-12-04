@@ -38,7 +38,7 @@
       <div id="new-msg"></div>
       <div class="field"><label>Title</label><input type="text" id="n-title" placeholder="e.g. Easter lawn-sign banner"></div>
       <div class="field"><label>Description / notes</label><textarea id="n-desc" placeholder="Anything the approver should know"></textarea></div>
-      <div class="field"><label>Approver</label><select id="n-approver"></select><div class="hint">Manage the roster in Settings.</div></div>
+      <div class="field"><label>Approver</label><select id="n-approver"></select><div class="hint">A hub administrator manages the roster in Settings.</div></div>
       <div class="field"><label>Graphic file</label><input type="file" id="n-file" accept="image/png,image/jpeg,image/webp,image/gif,application/pdf"><div class="hint">PNG, JPG, WebP, GIF, or PDF &middot; up to 10 MB.</div></div>
       <div class="btn-row"><button class="btn btn-primary" id="btn-new" data-default="Submit for approval">Submit for approval</button></div>
     </div>
@@ -49,11 +49,14 @@
       <div class="ct">Approver roster</div>
       <div id="roster-msg"></div>
       <div id="roster-list"><div class="empty">Loading&hellip;</div></div>
+      <div class="hint" id="roster-admin-note" style="margin-top:14px">Only a hub administrator can add or deactivate approvers. Ask whoever manages GRMC Apps.</div>
+      <div id="roster-add" hidden>
       <div class="field" style="margin-top:14px"><label>Add approver</label>
         <input type="text" id="r-name" placeholder="Name" style="margin-bottom:8px">
         <input type="text" id="r-email" placeholder="email@grmc.org">
       </div>
       <div class="btn-row"><button class="btn btn-gold" id="btn-roster" data-default="Add to roster">Add to roster</button></div>
+      </div>
     </div>
   </div>
 </div>

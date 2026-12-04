@@ -35,7 +35,7 @@ import { createRule, deleteRule, listRules, updateRule } from "../pipeline/check
 import { buildDigests, digestText } from "../pipeline/digest";
 import { createEventMedia } from "../pipeline/repo";
 import { addGroupName, addToGroup, createGroupMedia, getGroup, listGroups, removeGroupName, setDateTweak, takeOutOfGroup, updateGroup } from "../pipeline/groups";
-import { getIdentity } from "../identity";
+import { forwardedAuthHeaders, getIdentity } from "../identity";
 import { referenceDate } from "../schedule";
 import { GAP_THRESHOLDS, PLATFORMS, UPCOMING_DAYS } from "../pipeline/config";
 import { GRAPHIC_TYPES } from "../pipeline/graphic-types";
@@ -247,7 +247,7 @@ export async function pipelineRoutes(app: FastifyInstance, opts: PipelineRouteOp
   // Approvals applies its own access rules.
   app.get("/api/pipeline/approved/:id/image", async (req, reply) => {
     try {
-      const { bytes, contentType } = await getApprovedImageBytes(getIdentity(req), Number((req.params as { id: string }).id));
+      const { bytes, contentType } = await getApprovedImageBytes(forwardedAuthHeaders(req), Number((req.params as { id: string }).id));
       reply.header("content-type", contentType).header("cache-control", "private, max-age=300");
       return reply.send(bytes);
     } catch (e) {

@@ -11,6 +11,8 @@ function api(method, path, body) {
     headers: body ? { 'Content-Type': 'application/json' } : undefined,
     body: body ? JSON.stringify(body) : undefined,
   }).then(function(res){
+    // A refusal says why (keys and connections are a hub administrator's).
+    if (res.status === 403) return res.json().catch(function(){ return {}; }).then(function(d){ throw new Error(d.error || 'You don’t have permission to do that.'); });
     if (!res.ok) throw new Error('The server answered ' + res.status + '. Try again in a moment.');
     return res.json();
   }).then(function(data){
@@ -2396,8 +2398,30 @@ function renderSettings(main, arg) {
       + '<div class="pl-form-msg" id="st-msg"></div>'
       + '<div class="btn-row"><button class="btn btn-primary" type="submit">Save settings</button></div></form>'
       + breezeSettingsHtml(s);
+    lockTechnicalSetup(main);
     return loadBreezeSections(s);
   });
+}
+
+// Keys and connections are a hub administrator's (the server refuses anyone
+// else). For everyone else those boxes are greyed out, so Save sends only the
+// everyday settings: a disabled box is left out of the form.
+var TECHNICAL_FIELDS = ['anthropicKey', 'mailchimpKey', 'mailchimpServer', 'buzzsproutToken', 'buzzsproutPodcastId', 'buzzsproutPodcastName',
+  'youtubeClientId', 'youtubeClientSecret', 'metricoolToken', 'metricoolUserId', 'metricoolBlogId',
+  'r2AccountId', 'r2AccessKeyId', 'r2SecretAccessKey', 'r2Bucket', 'r2PublicBaseUrl', 'resendKey', 'mailFrom', 'publicBaseUrl',
+  'breezeSubdomain', 'breezeKey'];
+function lockTechnicalSetup(root) {
+  if (S.me && S.me.isAdmin) return;
+  TECHNICAL_FIELDS.forEach(function(name){
+    Array.prototype.forEach.call(root.querySelectorAll('[name="' + name + '"]'), function(el){
+      el.disabled = true;
+      el.title = 'Only a hub administrator can change this.';
+    });
+  });
+  Array.prototype.forEach.call(root.querySelectorAll('[data-act=load-podcasts],[data-act=load-brands],[data-act=yt-disconnect]'), function(el){ el.disabled = true; });
+  Array.prototype.forEach.call(root.querySelectorAll('a[href="/api/youtube/connect"]'), function(el){ el.remove(); });
+  root.insertAdjacentHTML('afterbegin', '<div class="alert alert-warn">Keys and connections (the greyed-out boxes) can only be changed by a hub administrator. '
+    + 'You can still change the house voice, default post time and timezone, the Grace Notes schedule, the Breeze owner and calendars, and the checklist rules.</div>');
 }
 
 // ── Settings: Breeze, checklist rules, repeating events ──────────────────────

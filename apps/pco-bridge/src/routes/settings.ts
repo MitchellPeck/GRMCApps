@@ -1,6 +1,8 @@
 import { FastifyInstance } from "fastify";
 import { Pool } from "pg";
 import type { FetchFn } from "../types";
+import { ADMIN_ONLY_ERROR, getIdentity } from "../identity";
+import { getSetting } from "../settings";
 import { cleanSubdomain, getSettingsView, loadConfig, setSetting } from "../settings";
 import { listCalendars } from "../breeze";
 import { listPcoCalendars } from "../pco";
@@ -28,6 +30,14 @@ export async function settingsRoutes(app: FastifyInstance, opts: { db: Pool; fet
       if (typeof v === "string" && v.trim() && !/^[\x21-\x7e]+$/.test(v.trim()))
         return bad("Keys can't contain spaces or line breaks — paste the key on its own");
     }
+    // The connections are a hub administrator's: the keys, and the Breeze address the
+    // saved key is sent to. A blank key means "keep it", and an address sent back
+    // unchanged isn't a change, so anyone can still save the time zone and months ahead.
+    const newKey = KEYS.some(([field]) => typeof b[field] === "string" && (b[field] as string).trim() !== "");
+    const newAddress = b.breezeSubdomain !== undefined
+      && cleanSubdomain(b.breezeSubdomain as string) !== cleanSubdomain(await getSetting(db, "breeze_subdomain"));
+    if ((newKey || newAddress) && !getIdentity(req).isAdmin)
+      return reply.code(403).send({ ok: false, error: ADMIN_ONLY_ERROR });
     if (b.breezeSubdomain !== undefined) await setSetting(db, "breeze_subdomain", cleanSubdomain(b.breezeSubdomain as string)!);
     if (b.timezone !== undefined) await setSetting(db, "timezone", String(b.timezone));
     if (b.horizonMonths !== undefined) await setSetting(db, "horizon_months", String(b.horizonMonths));

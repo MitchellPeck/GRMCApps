@@ -3,6 +3,7 @@ import fastifyStatic from "@fastify/static";
 import fastifyMultipart from "@fastify/multipart";
 import { join } from "node:path";
 import { config } from "./config";
+import { requireSignedIdentity } from "./identity";
 import { ensureSchema } from "./db";
 import { meRoutes } from "./routes/me";
 import { settingsRoutes } from "./routes/settings";
@@ -14,6 +15,9 @@ import { warmUpWhisper } from "./whisper";
 import { recoverMinutesWork } from "./minutesWork";
 
 const app = Fastify({ logger: true, trustProxy: true, bodyLimit: 2 * 1024 * 1024 });
+
+// Once AUTH_HEADER_ENFORCE=1, every request must carry the hub's signature (see identity.ts).
+app.addHook("onRequest", requireSignedIdentity((path) => path === "/healthz"));
 
 // 50 MB covers agenda PDFs/images and per-item audio recordings.
 app.register(fastifyMultipart, { limits: { fileSize: 50 * 1024 * 1024, files: 1 } });

@@ -29,7 +29,10 @@ services:
     ports:
       - "80:80"
       - "443:443"
-      - "8080:8080"   # Traefik dashboard (local only)
+      # Traefik dashboard. It runs with --api.insecure (no login), so it is
+      # bound to this machine only: without the 127.0.0.1 it would be open to
+      # everything on the LAN.
+      - "127.0.0.1:8080:8080"
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
       - ./traefik/dynamic:/etc/traefik/dynamic:ro
@@ -79,6 +82,8 @@ services:
       dockerfile: hub/Dockerfile
     image: ghcr.io/mitchellpeck/grmc-hub:latest
     restart: unless-stopped
+    # Everything in .env, including AUTH_HEADER_SECRET: when it is set, the hub
+    # signs the identity headers it hands to the apps (see DEPLOY.md).
     env_file: .env
     depends_on:
       postgres:
@@ -130,6 +135,11 @@ services:
       SOCIALPOSTS_DB_USER: "${SOCIALPOSTS_DB_USER}"
       SOCIALPOSTS_DB_PASSWORD: "${SOCIALPOSTS_DB_PASSWORD}"
       SOCIALPOSTS_DB_NAME: "${SOCIALPOSTS_DB_NAME}"
+      # The hub signs the identity headers with AUTH_HEADER_SECRET; with
+      # AUTH_HEADER_ENFORCE=1 this app refuses any request without that
+      # signature. Both empty = as before. See DEPLOY.md, "Signed identity headers".
+      AUTH_HEADER_SECRET: "${AUTH_HEADER_SECRET:-}"
+      AUTH_HEADER_ENFORCE: "${AUTH_HEADER_ENFORCE:-}"
       # Sermon recordings (uploaded for Sunday recap posts) and their transcripts.
       SOCIALPOSTS_DATA_DIR: "/data"
       WHISPER_REST_URL: "http://whisper:9000"
@@ -186,6 +196,8 @@ services:
       APPROVALS_DB_USER: "${APPROVALS_DB_USER}"
       APPROVALS_DB_PASSWORD: "${APPROVALS_DB_PASSWORD}"
       APPROVALS_DB_NAME: "${APPROVALS_DB_NAME}"
+      AUTH_HEADER_SECRET: "${AUTH_HEADER_SECRET:-}"
+      AUTH_HEADER_ENFORCE: "${AUTH_HEADER_ENFORCE:-}"
     depends_on:
       postgres:
         condition: service_healthy
@@ -211,6 +223,8 @@ services:
       PCOBRIDGE_DB_USER: "${PCOBRIDGE_DB_USER}"
       PCOBRIDGE_DB_PASSWORD: "${PCOBRIDGE_DB_PASSWORD}"
       PCOBRIDGE_DB_NAME: "${PCOBRIDGE_DB_NAME}"
+      AUTH_HEADER_SECRET: "${AUTH_HEADER_SECRET:-}"
+      AUTH_HEADER_ENFORCE: "${AUTH_HEADER_ENFORCE:-}"
     depends_on:
       postgres:
         condition: service_healthy
@@ -236,6 +250,8 @@ services:
       MEETINGMINUTES_DB_USER: "${MEETINGMINUTES_DB_USER}"
       MEETINGMINUTES_DB_PASSWORD: "${MEETINGMINUTES_DB_PASSWORD}"
       MEETINGMINUTES_DB_NAME: "${MEETINGMINUTES_DB_NAME}"
+      AUTH_HEADER_SECRET: "${AUTH_HEADER_SECRET:-}"
+      AUTH_HEADER_ENFORCE: "${AUTH_HEADER_ENFORCE:-}"
       # Self-hosted transcription (internal, keyless).
       WHISPER_REST_URL: "http://whisper:9000"
       # Optional: WHISPER_TIMEOUT_MS caps how long one transcription may take
@@ -318,6 +334,8 @@ services:
       EXPENSES_DB_USER: "${EXPENSES_DB_USER}"
       EXPENSES_DB_PASSWORD: "${EXPENSES_DB_PASSWORD}"
       EXPENSES_DB_NAME: "${EXPENSES_DB_NAME}"
+      AUTH_HEADER_SECRET: "${AUTH_HEADER_SECRET:-}"
+      AUTH_HEADER_ENFORCE: "${AUTH_HEADER_ENFORCE:-}"
       BASE_DOMAIN: "${BASE_DOMAIN}"
     depends_on:
       postgres:
@@ -349,6 +367,8 @@ services:
       NARTHEXTV_DB_USER: "${NARTHEXTV_DB_USER}"
       NARTHEXTV_DB_PASSWORD: "${NARTHEXTV_DB_PASSWORD}"
       NARTHEXTV_DB_NAME: "${NARTHEXTV_DB_NAME}"
+      AUTH_HEADER_SECRET: "${AUTH_HEADER_SECRET:-}"
+      AUTH_HEADER_ENFORCE: "${AUTH_HEADER_ENFORCE:-}"
       NARTHEXTV_DATA_DIR: "/data"
       # Graphics already signed off in Approvals can be imported straight onto
       # the screen. Over the internal network with the user's identity
@@ -369,6 +389,9 @@ services:
     # through an internet outage, and nothing blocks a non-browser client.
     # Bound to 127.0.0.1, so this is not reachable from the LAN; the screen
     # token still gates every request exactly as it does through Traefik.
+    # This port skips Traefik and the hub sign-in, so the staff side of the
+    # app is only safe here once AUTH_HEADER_ENFORCE=1 (then it needs the
+    # hub's signature and only the token-gated player paths answer).
     ports:
       - "127.0.0.1:${NARTHEXTV_LOCAL_PORT:-3010}:3000"
     depends_on:

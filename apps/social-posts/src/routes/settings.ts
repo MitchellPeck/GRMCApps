@@ -2,6 +2,7 @@ import { FastifyInstance } from "fastify";
 import { Pool } from "pg";
 import { pool as appPool } from "../db";
 import { getIdentity } from "../identity";
+import { TECHNICAL_ONLY_ERROR, changesTechnicalSetup } from "../settings-access";
 import { cleanSubdomain } from "../breeze";
 import { getSetting, getSettingsView, setSetting } from "../settings";
 
@@ -67,9 +68,14 @@ export async function settingsRoutes(app: FastifyInstance, opts: { db?: Pool } =
     }
   });
 
-  app.post("/api/settings", async (req) => {
+  // Anyone with the app can save the everyday settings (house voice, default
+  // post time, the Grace Notes schedule, which Breeze calendars come in). Keys
+  // and connections are a hub administrator's: see settings-access.ts.
+  app.post("/api/settings", async (req, reply) => {
     try {
       const s = (req.body ?? {}) as SaveBody;
+      if (!getIdentity(req).isAdmin && (await changesTechnicalSetup(pool, s as Record<string, unknown>)))
+        return reply.code(403).send({ ok: false, error: TECHNICAL_ONLY_ERROR });
       // Validate every schedule field before any write, so a bad request saves nothing.
       const schedule = parseSchedule(s);
       if (typeof schedule === "string") return { ok: false, error: schedule };

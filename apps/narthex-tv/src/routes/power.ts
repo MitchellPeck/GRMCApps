@@ -15,7 +15,10 @@ import { realDeps as powerDeps } from "../power-actions";
 export async function powerRoutes(app: FastifyInstance): Promise<void> {
   // The power hook's settings and its recent history. When the TV is on is
   // the schedule's business now; this is only how it gets switched.
-  app.get("/api/power", async () => {
+  // Administrators only, like every other route here: a web-request action
+  // carries its address and headers, which is where a smart plug's or a TV's
+  // token lives, and the history quotes the address.
+  app.get("/api/power", { preHandler: requirePermission("admin") }, async () => {
     const settings = await loadSettings(pool);
     return {
       ok: true,

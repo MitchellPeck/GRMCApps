@@ -4,7 +4,7 @@ import { mkdir, rm } from "node:fs/promises";
 import { pipeline } from "node:stream/promises";
 import { join } from "node:path";
 import { pool } from "../db";
-import { getIdentity } from "../identity";
+import { forwardedAuthHeaders, getIdentity } from "../identity";
 import { loadPermissions, requirePermission } from "../guard";
 import { queue } from "../worker";
 import { enqueueMedia } from "../queue";
@@ -212,7 +212,7 @@ export async function mediaRoutes(app: FastifyInstance): Promise<void> {
 
   app.get("/api/approvals", { preHandler: requirePermission("upload") }, async (req, reply) => {
     try {
-      return { ok: true, images: await listApprovedImages(getIdentity(req)) };
+      return { ok: true, images: await listApprovedImages(forwardedAuthHeaders(req)) };
     } catch (e) {
       // Approvals being down must not look like a bug in this app.
       return reply.code(502).send({
@@ -235,7 +235,7 @@ export async function mediaRoutes(app: FastifyInstance): Promise<void> {
 
       let fetched;
       try {
-        fetched = await getApprovedImageBytes(identity, approvalId);
+        fetched = await getApprovedImageBytes(forwardedAuthHeaders(req), approvalId);
       } catch (e) {
         return reply.code(502).send({
           ok: false,

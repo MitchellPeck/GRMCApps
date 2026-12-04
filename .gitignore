@@ -22,6 +22,12 @@ dist/
 # Generated: shared UI synced into served dirs (source of truth is shared/ui/)
 **/src/public/assets/
 
+# host-side script logs
+auto-deploy.log
+auto-deploy.launchd.log
+backup.log
+backup.launchd.log
+
 # python bytecode
 __pycache__/
 *.pyc

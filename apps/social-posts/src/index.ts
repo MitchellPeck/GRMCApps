@@ -2,6 +2,8 @@ import Fastify from "fastify";
 import fastifyStatic from "@fastify/static";
 import { join } from "node:path";
 import { config } from "./config";
+import { requireSignedIdentity } from "./identity";
+import { isOpenPath } from "./open-paths";
 import { ensureSchema, pool } from "./db";
 import { meRoutes } from "./routes/me";
 import { settingsRoutes } from "./routes/settings";
@@ -34,6 +36,10 @@ const app = Fastify({
   trustProxy: true,
   logger: { serializers: { req: (req) => ({ method: req.method, url: redactUrl(req.url), host: req.host, remoteAddress: req.ip }) } },
 });
+
+// Once AUTH_HEADER_ENFORCE=1, every request must carry the hub's signature (see
+// identity.ts), except the token-gated paths that sit outside the hub sign-in.
+app.addHook("onRequest", requireSignedIdentity(isOpenPath));
 
 // /gn/* (the token-only contributor pages) is registered first so the static handler never claims it.
 app.register(contributorRoutes);

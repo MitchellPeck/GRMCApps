@@ -4,6 +4,8 @@ import fastifyMultipart from "@fastify/multipart";
 import { join } from "node:path";
 import { mkdir } from "node:fs/promises";
 import { config } from "./config";
+import { requireSignedIdentity } from "./identity";
+import { isOpenPath } from "./open-paths";
 import { ensureSchema, pool } from "./db";
 import { queue } from "./worker";
 import { resumePending } from "./queue";
@@ -24,6 +26,10 @@ import { stagingRoot, sweepStale } from "./uploads";
 import { startPowerRunner } from "./power-runner";
 
 const app = Fastify({ logger: true, bodyLimit: 2 * 1024 * 1024 });
+
+// Once AUTH_HEADER_ENFORCE=1, every request must carry the hub's signature (see
+// identity.ts), except the token-gated paths that sit outside the hub sign-in.
+app.addHook("onRequest", requireSignedIdentity(isOpenPath));
 
 app.register(fastifyMultipart, {
   limits: { fileSize: config.maxFileBytes, files: config.maxFiles },
