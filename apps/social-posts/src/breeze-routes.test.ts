@@ -35,8 +35,8 @@ beforeEach(async () => {
 });
 after(async () => { await app.close(); await pool.query("DELETE FROM events"); await pool.end(); });
 
-const call = async (method: any, url: string, payload?: object, email = "me@x.org") =>
-  (await app.inject({ method, url, payload, headers: { "x-auth-email": email } })).json() as any;
+const call = async (method: any, url: string, payload?: object, email = "me@x.org", roles = "user") =>
+  (await app.inject({ method, url, payload, headers: { "x-auth-email": email, "x-auth-roles": roles } })).json() as any;
 
 test("checklist rule round trip and parse errors", async () => {
   const bad = await call("POST", "/api/pipeline/checklist-rules", { match: "sideways" });
@@ -88,7 +88,9 @@ test("breeze sync with nothing connected reports skipped", async () => {
 });
 
 test("saving Breeze settings defaults the owner to the signed-in user, once", async () => {
-  assert.ok((await call("POST", "/api/settings", { breezeSubdomain: "grmc" }, "Boss@X.org")).ok);
+  // Connecting Breeze is a hub administrator's; the address alone, unchanged, is anyone's to send back.
+  assert.equal((await call("POST", "/api/settings", { breezeSubdomain: "grmc" }, "other@x.org")).ok, false);
+  assert.ok((await call("POST", "/api/settings", { breezeSubdomain: "grmc" }, "Boss@X.org", "admin")).ok);
   assert.equal(await getSetting(pool, "breeze_default_owner"), "Boss@X.org");
   assert.ok((await call("POST", "/api/settings", { breezeSubdomain: "grmc" }, "other@x.org")).ok);
   assert.equal(await getSetting(pool, "breeze_default_owner"), "Boss@X.org");

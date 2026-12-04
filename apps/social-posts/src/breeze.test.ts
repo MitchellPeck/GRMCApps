@@ -112,7 +112,8 @@ test("an invalid subdomain is rejected on save and treated as not connected", as
   const p = new Pool({ connectionString: process.env.TEST_DATABASE_URL });
   try {
     await p.query("DELETE FROM settings WHERE key LIKE 'breeze_%'");
-    const res = await app.inject({ method: "POST", url: "/api/settings", payload: { breezeSubdomain: "evil.com/x", breezeKey: "K" } });
+    const res = await app.inject({ method: "POST", url: "/api/settings", payload: { breezeSubdomain: "evil.com/x", breezeKey: "K" }, headers: { "x-auth-roles": "admin" } });
+    assert.equal(res.statusCode, 200, "refused for the address, not for who asked");
     assert.equal(res.json().ok, false);
     assert.equal((await p.query("SELECT 1 FROM settings WHERE key LIKE 'breeze_%'")).rowCount, 0, "nothing saved");
     await setSetting(p, "breeze_subdomain", "evil.com");
