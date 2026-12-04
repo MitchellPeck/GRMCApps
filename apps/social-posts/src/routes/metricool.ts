@@ -1,6 +1,6 @@
 import { FastifyInstance } from "fastify";
 import { pool } from "../db";
-import { getIdentity } from "../identity";
+import { forwardedAuthHeaders, getIdentity } from "../identity";
 import { getSettingsView } from "../settings";
 import { getMetricoolCreds, listBrands, normalizeMedia, PublishMode } from "../metricool";
 import { listApprovedImages, getApprovedImageBytes } from "../approvals-client";
@@ -48,7 +48,7 @@ export async function metricoolRoutes(app: FastifyInstance): Promise<void> {
   });
 
   app.get("/api/metricool/approved-images", async (req) => {
-    try { return { ok: true, images: await listApprovedImages(getIdentity(req)) }; }
+    try { return { ok: true, images: await listApprovedImages(forwardedAuthHeaders(req)) }; }
     catch (e) { return { ok: false, error: (e as Error).message }; }
   });
 
@@ -63,7 +63,7 @@ export async function metricoolRoutes(app: FastifyInstance): Promise<void> {
     }, {
       creds: () => getMetricoolCreds(pool),
       media: (creds) => gatherSendMedia(b, {
-        approvedBytes: (id) => getApprovedImageBytes(getIdentity(req), id),
+        approvedBytes: (id) => getApprovedImageBytes(forwardedAuthHeaders(req), id),
         toR2: async (bytes, contentType, seed) => uploadPublic(await getR2Creds(pool), bytes, contentType, seed),
         normalize: (url) => normalizeMedia(creds, url),
       }),

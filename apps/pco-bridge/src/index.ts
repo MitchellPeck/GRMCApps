@@ -2,6 +2,7 @@ import Fastify from "fastify";
 import fastifyStatic from "@fastify/static";
 import { join } from "node:path";
 import { config } from "./config";
+import { requireSignedIdentity } from "./identity";
 import { ensureSchema, pool } from "./db";
 import { meRoutes } from "./routes/me";
 import { statusRoutes } from "./routes/status";
@@ -12,6 +13,9 @@ import { runPeople } from "./people/run-people";
 import { startPhotos } from "./people/photos";
 
 const app = Fastify({ logger: true, trustProxy: true });
+
+// Once AUTH_HEADER_ENFORCE=1, every request must carry the hub's signature (see identity.ts).
+app.addHook("onRequest", requireSignedIdentity((path) => path === "/healthz"));
 
 app.register(fastifyStatic, { root: join(__dirname, "public"), prefix: "/" });
 app.register(meRoutes);

@@ -1,5 +1,3 @@
-import { Identity } from "./identity";
-
 // Over the internal Docker network, not the database. Each app owns its own
 // schema; reaching into the approvals database would couple them permanently
 // and bypass the checks Approvals applies. Social Posts does the same.
@@ -11,11 +9,13 @@ export interface ApprovedImage {
   currentVersion: number;
 }
 
-function authHeaders(id: Identity): Record<string, string> {
-  // Forward the signed-in user so Approvals applies its own authorisation —
-  // this app never sees more than that person is allowed to.
-  return { "X-Auth-Email": id.email, "X-Auth-Name": id.name };
-}
+/**
+ * The signed-in user's own identity headers, exactly as the hub sent them
+ * (`forwardedAuthHeaders(req)`), signature included. Approvals applies its own
+ * authorisation to them, so this app never sees more than that person may, and
+ * it cannot speak for anyone the hub has not just vouched for.
+ */
+export type CallerAuth = Record<string, string>;
 
 async function withTimeout<T>(run: (signal: AbortSignal) => Promise<T>, ms: number): Promise<T> {
   const controller = new AbortController();
@@ -27,9 +27,9 @@ async function withTimeout<T>(run: (signal: AbortSignal) => Promise<T>, ms: numb
   }
 }
 
-export async function listApprovedImages(id: Identity): Promise<ApprovedImage[]> {
+export async function listApprovedImages(auth: CallerAuth): Promise<ApprovedImage[]> {
   return withTimeout(async (signal) => {
-    const res = await fetch(`${APPROVALS}/api/approved`, { headers: authHeaders(id), signal });
+    const res = await fetch(`${APPROVALS}/api/approved`, { headers: auth, signal });
     if (!res.ok) throw new Error(`Approvals answered ${res.status}.`);
     const data = (await res.json()) as { ok?: boolean; error?: string; images?: ApprovedImage[] };
     if (!data.ok) throw new Error(data.error || "Could not list approved graphics.");
@@ -38,12 +38,12 @@ export async function listApprovedImages(id: Identity): Promise<ApprovedImage[]>
 }
 
 export async function getApprovedImageBytes(
-  id: Identity,
+  auth: CallerAuth,
   imageId: number
 ): Promise<{ bytes: Buffer; contentType: string }> {
   return withTimeout(async (signal) => {
     const res = await fetch(`${APPROVALS}/api/approved/${imageId}/image`, {
-      headers: authHeaders(id),
+      headers: auth,
       signal,
     });
     if (!res.ok) throw new Error(`Could not fetch that graphic (${res.status}).`);
