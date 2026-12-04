@@ -5,6 +5,7 @@ import { config } from "../config";
 import { isForwardAuthProtected, subdomainFromHost } from "../apps/host";
 import { notifyStaffChanged } from "../sync/content-staff";
 import { decideAccess, roleHeader } from "../users/access-decision";
+import { identityHeaders } from "./identity-signature";
 import { decideLogin } from "../users/login-decision";
 import { normalizeEmail } from "../users/email";
 import {
@@ -179,11 +180,21 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
       return deny("You do not have access to this app. Ask an administrator.");
     }
 
+    // Signed when AUTH_HEADER_SECRET is set, so an app can tell these headers
+    // from ones written by something else on the Docker network. Every header
+    // here must also be listed in traefik/dynamic/middlewares.yml.
     reply
-      .header("X-Auth-User-Id", ctx.id)
-      .header("X-Auth-Email", ctx.email)
-      .header("X-Auth-Name", ctx.name ?? "")
-      .header("X-Auth-Roles", roleHeader(ctx.is_admin))
+      .headers(
+        identityHeaders(
+          {
+            userId: String(ctx.id),
+            email: ctx.email,
+            name: ctx.name ?? "",
+            roles: roleHeader(ctx.is_admin),
+          },
+          config.authHeaderSecret
+        )
+      )
       .code(200)
       .send("ok");
   });

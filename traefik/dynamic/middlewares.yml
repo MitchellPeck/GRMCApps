@@ -13,3 +13,7 @@ http:
           - X-Auth-Email
           - X-Auth-Name
           - X-Auth-Roles
+          # The hub's signature over the four above (set when AUTH_HEADER_SECRET
+          # is). Listed even while unused, so a client can never send its own.
+          - X-Auth-Timestamp
+          - X-Auth-Signature
