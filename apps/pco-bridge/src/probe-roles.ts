@@ -10,7 +10,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 async function ask(label: string, key: string): Promise<string> {
   if (process.env[key]) return process.env[key]!.trim();
   const rl = createInterface({ input: process.stdin, output: process.stdout, terminal: true });
-  process.stdout.write(label);
+  process.stdout.write(`${label} (paste it and press Enter; it stays hidden)\n`); // own line: readline clears its line
   (rl as any)._writeToOutput = () => {}; // nothing typed is shown
   const v = await new Promise<string>((r) => rl.question("", r));
   rl.close();
@@ -20,7 +20,7 @@ async function ask(label: string, key: string): Promise<string> {
 }
 
 async function main() {
-  const auth = "Basic " + Buffer.from(`${await ask("Planning Center application ID: ", "PCO_APP_ID")}:${await ask("Planning Center secret: ", "PCO_SECRET")}`).toString("base64");
+  const auth = "Basic " + Buffer.from(`${await ask("Planning Center application ID", "PCO_APP_ID")}:${await ask("Planning Center secret", "PCO_SECRET")}`).toString("base64");
   const pco = async (method: string, p: string, body?: unknown): Promise<{ status: number; json: any }> => {
     for (let i = 0; i < 8; i++) {
       const r = await fetch(p.startsWith("http") ? p : `https://api.planningcenteronline.com/people/v2${p}`, {
