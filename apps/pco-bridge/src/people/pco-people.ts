@@ -185,46 +185,54 @@ const ROLES: Record<Group, string> = { child: "child_or_dependent", adult: "pare
 
 /**
  * Makes members' household roles agree with the rules; returns how many changed. Members not in
- * `groups`, or that `keep` says to keep, are left alone, except that PCO refuses "adult" beside "parent_guardian": there, they
- * become parents/guardians too (as PCO itself did when it introduced that role). For the same
- * reason adults step through "other_adult", so the two never meet along the way.
+ * `groups`, or that `keep` says to keep, stay as they are.
+ *
+ * PCO's own limits (fixtures/people-pco-roles.json): with a child at home, adults are parents/
+ * guardians or other adults; without one, they are all plain adults, or a mix of both those kinds.
+ * Setting one person also moves the others, so the household is read again after each change.
  */
 export async function setHouseholdRoles(cfg: PcoCfg, householdId: string, groups: Map<string, Group>, deps: PcoDeps = {}, keep: (personId: string, role: string) => boolean = () => false): Promise<number> {
   const base = `/people/v2/households/${encodeURIComponent(householdId)}/household_memberships`;
-  const { data, included } = await getAll(cfg, `${base}?include=person&per_page=100`, deps);
-  const childOf = new Map<string, boolean>(included.filter((x: any) => x.type === "Person" && typeof x.attributes?.child === "boolean").map((x: any) => [s(x.id), x.attributes.child]));
-  const members = data.map((m: any) => {
-    const pid = s(m.relationships?.person?.data?.id), role = s(m.attributes?.household_role), group = groups.get(pid);
-    // The profile is always set before the role, so one that disagrees was changed by hand.
-    const byHand = !!group && childOf.has(pid) && childOf.get(pid) !== (group === "child");
-    return { id: s(m.id), role, want: group && !byHand && !keep(pid, role) ? ROLES[group] : role };
-  });
-  if (members.some((m) => m.want === ROLES.adult)) for (const m of members) if (m.want === "adult") m.want = ROLES.adult;
-  const set = async (m: { id: string; role: string }, role: string) => {
-    const b = await write(cfg, "PATCH", `${base}/${encodeURIComponent(m.id)}`, { data: { type: "HouseholdMembership", id: m.id, attributes: { household_role: role } } }, deps);
-    const saved = b?.data?.attributes?.household_role;
-    if (saved && saved !== role) throw new Error(`Planning Center kept the household role "${saved}" instead of "${role}"`);
-    m.role = role;
+  const read = async () => {
+    const { data, included } = await getAll(cfg, `${base}?include=person&per_page=100`, deps);
+    const childOf = new Map<string, boolean>(included.filter((x: any) => x.type === "Person" && typeof x.attributes?.child === "boolean").map((x: any) => [s(x.id), x.attributes.child]));
+    return data.map((m: any) => {
+      const pid = s(m.relationships?.person?.data?.id);
+      return { id: s(m.id), pid, role: s(m.attributes?.household_role), child: childOf.get(pid) };
+    });
   };
-  const todo = members.filter((m) => m.role !== m.want);
-  const toParent = todo.filter((m) => m.want === ROLES.adult);
-  const plain = toParent.filter((m) => m.role === "adult");
-  const steps: Array<[(typeof members)[number], string]> = [
-    ...todo.filter((m) => m.want !== ROLES.adult).map((m) => [m, m.want] as [typeof m, string]),
-    ...plain.slice(1).map((m) => [m, ROLES.other] as [typeof m, string]),
-    ...plain.slice(0, 1).map((m) => [m, m.want] as [typeof m, string]),
-    ...toParent.filter((m) => m !== plain[0]).map((m) => [m, m.want] as [typeof m, string]),
-  ];
-  let problem: Error | null = null;
-  for (const [m, role] of steps) {
-    try { await set(m, role); }
-    catch (e) {
+  let members = await read();
+  const kinds = new Map<string, Group>(members.map((m) => {
+    const group = groups.get(m.pid);
+    // The profile is always set before the role, so one that disagrees was changed by hand.
+    const byHand = !!group && m.child !== undefined && m.child !== (group === "child");
+    const now: Group = m.role === ROLES.child ? "child" : m.role === ROLES.other ? "other" : "adult";
+    return [m.id, group && !byHand && !keep(m.pid, m.role) ? group : now];
+  }));
+  const all = [...kinds.values()];
+  const plain = !all.includes("child") && !(all.includes("adult") && all.includes("other"));
+  const want = (m: { id: string }) => (plain ? "adult" : ROLES[kinds.get(m.id)!]);
+  const wrong = () => members.filter((m) => kinds.has(m.id) && m.role !== want(m));
+  const total = wrong().length;
+  let refused = new Set<string>(), problem: Error | null = null;
+  for (let tries = 0; tries < members.length * 4; tries++) {
+    // Children first: they decide what the adults may be.
+    const left = wrong().filter((m) => !refused.has(m.id)).sort((a, b) => Number(want(b) === ROLES.child) - Number(want(a) === ROLES.child));
+    if (!left.length) break;
+    try {
+      await write(cfg, "PATCH", `${base}/${encodeURIComponent(left[0].id)}`, { data: { type: "HouseholdMembership", id: left[0].id, attributes: { household_role: want(left[0]) } } }, deps);
+      const before = JSON.stringify(members);
+      members = await read();
+      if (JSON.stringify(members) === before) refused.add(left[0].id); // accepted, but not kept
+      else refused = new Set();
+    } catch (e) {
       if (/too busy|Couldn't reach/.test((e as Error).message)) throw e;
-      problem ??= e as Error; // the rest of the household still gets theirs
+      problem = e as Error;
+      refused.add(left[0].id); // another member's change may make room for this one
     }
   }
-  if (problem) throw problem;
-  return todo.length;
+  if (wrong().length) throw problem ?? new Error("Planning Center didn't keep the household roles");
+  return total;
 }
 
 export async function householdPrimary(cfg: PcoCfg, householdId: string, deps: PcoDeps = {}): Promise<string> {

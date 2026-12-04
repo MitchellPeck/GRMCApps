@@ -109,6 +109,23 @@ export function pcoRecord(id: string, first: string, last: string, o: Record<str
     emails: o.emails ?? [], phone_numbers: o.phones ?? [], addresses: [], field_data: [] };
 }
 
+/**
+ * How PCO sets one member's household role, worked out from what it really answered
+ * (fixtures/people-pco-roles.json, replayed in household-roles.test.ts). Setting one person
+ * moves the other adults too. Returns the new roles, or PCO's refusal.
+ */
+export function placeRole(now: Record<string, string>, pid: string, role: string): Record<string, string> | string {
+  const { [pid]: _, ...rest } = now;
+  const all = (r: string) => Object.values(rest).every((x) => x === r);
+  const move = (f: (r: string) => string) => ({ ...Object.fromEntries(Object.entries(rest).map(([k, r]) => [k, f(r)])), [pid]: role });
+  if (role === "child_or_dependent" || Object.values(rest).includes("child_or_dependent"))
+    return role === "adult" ? "A household cannot have both adults and parent/guardians." : move((r) => (r === "adult" ? "parent_guardian" : r));
+  if (role === "adult") return move(() => "adult");
+  if (!Object.keys(rest).length) return "A household cannot consist solely of parent/guardians.";
+  if (all("adult")) return move(() => (role === "other_adult" ? "parent_guardian" : "other_adult"));
+  return all(role) ? `A household cannot have both adults and ${role === "other_adult" ? "other adults" : "parent/guardians"}.` : move((r) => r);
+}
+
 export function newPeopleWorld(breeze: any[], pco: any[] = []): PeopleWorld {
   return { breeze, pco: new Map(pco.map((p) => [p.id, p])), households: new Map(), writes: [], nextId: 9000 };
 }
@@ -185,25 +202,26 @@ export function peopleFetch(w: PeopleWorld): FetchFn {
     m = /^\/people\/v2\/households\/(\w+)(?:\/household_memberships(?:\/(\w+))?)?$/.exec(path);
     if (m) {
       const h = w.households.get(m[1])!;
-      // PCO's own rule, checked on every write.
-      const mixed = (roles: Record<string, string>) => {
-        const all = h.members.concat(Object.keys(roles)).map((pid) => roles[pid] ?? h.roles?.[pid] ?? "adult");
-        return all.includes("adult") && all.includes("parent_guardian");
+      const roles = () => Object.fromEntries(h.members.map((pid) => [pid, h.roles?.[pid] ?? "adult"]));
+      const put = (pid: string, role: string) => {
+        const r = placeRole(roles(), pid, role);
+        if (typeof r === "string") return json({ errors: [{ title: "Validation Error", detail: r }] }, 422);
+        h.roles = r;
+        if (role === "child_or_dependent" && w.pco.has(pid)) w.pco.get(pid).attributes.child = true; // as PCO does
+        return null;
       };
-      const refuseMix = () => json({ errors: [{ title: "Validation Error", detail: "A household cannot have both adults and parent/guardians." }] }, 422);
       if (path.endsWith(m[1]) && method === "GET") return json({ data: { id: m[1], relationships: { primary_contact: { data: { id: h.primary } } } } });
       if (path.endsWith("household_memberships") && method === "GET")
         return json({ data: h.members.map((pid) => ({ id: "hm" + pid, attributes: { household_role: h.roles?.[pid] ?? "adult", person_name: `${w.pco.get(pid)?.attributes.first_name} ${w.pco.get(pid)?.attributes.last_name}` }, relationships: { person: { data: { id: pid } } } })),
           included: h.members.filter((pid) => w.pco.has(pid)).map((pid) => ({ type: "Person", id: pid, attributes: w.pco.get(pid).attributes })), links: {} });
       if (path.endsWith("household_memberships") && method === "POST") {
         const pid = body.data.relationships.person.data.id, role = body.data.attributes?.household_role;
-        if (mixed({ [pid]: role ?? "adult" })) return refuseMix();
+        const no = put(pid, role ?? "adult");
+        if (no) return no;
         h.members.push(pid);
-        if (role) h.roles = { ...h.roles, [pid]: role };
         return json({ data: {} }, 201); }
       if (m[2] && method === "DELETE") { h.members = h.members.filter((pid) => "hm" + pid !== m![2]); return json(null, 204); }
-      if (m[2] && method === "PATCH" && mixed({ [m[2].slice(2)]: body.data.attributes.household_role })) return refuseMix();
-      if (m[2] && method === "PATCH") { h.roles = { ...h.roles, [m[2].slice(2)]: body.data.attributes.household_role }; return json({ data: {} }); }
+      if (m[2] && method === "PATCH") return put(m[2].slice(2), body.data.attributes.household_role) ?? json({ data: {} });
       if (method === "DELETE") { w.households.delete(m[1]); return json(null, 204); }
       if (method === "PATCH") { h.primary = body.data.relationships.primary_contact.data.id; return json({ data: {} }); }
     }

@@ -29,7 +29,7 @@ beforeEach(async () => {
      pcoRecord("502", "Kid", "Smith", { remote: 43, attrs: { child: false } }),
      pcoRecord("503", "Ann", "Smith", { remote: 44, attrs: { child: false, birthdate: "1950-01-01" } })]
   );
-  w.households.set("7", { name: "Smith", members: ["501", "502"], primary: "501" });
+  w.households.set("7", { name: "Smith", members: ["501", "502"], primary: "501", roles: { "501": "adult", "502": "adult" } });
   await runPeople(pool, deps());
   await setSetting(pool, "people_syncing", "on");
 });
@@ -73,7 +73,7 @@ test("child: later changes follow with the regular sync, household role included
   w.breeze = [bzPerson("42", { first: "Mary", family: grown }), bzPerson("43", { first: "Kid", family: grown, birth: "2018-03-04" }), w.breeze[2]];
   await runPeople(pool, deps());
   assert.equal(attr("502", "child"), false);
-  assert.equal(w.households.get("7")!.roles!["502"], "parent_guardian");
+  assert.equal(w.households.get("7")!.roles!["502"], "adult");
 });
 
 test("without saved rules the sync never touches child", { skip: !url }, async () => {
@@ -133,7 +133,7 @@ test("adults listed as other adults become household adults; other adults stay w
   await saveGroups(pool, rules);
   await go("child");
   assert.equal(w.households.get("7")!.roles!["501"], "parent_guardian");
-  assert.equal(w.households.get("8")!.roles!["503"], "parent_guardian"); // no child there, still a household adult
+  assert.equal(w.households.get("8")!.roles!["503"], "adult"); // no child there
   assert.equal((await go("child")).roles, 0);
   await runPeople(pool, deps()); // matches the household
   w.writes.length = 0;
@@ -219,5 +219,5 @@ test("a child the rules newly make an adult is still changed", { skip: !url }, a
   await go("child");
   await saveGroups(pool, { rules: [], otherwise: "adult" });
   await go("child");
-  assert.deepEqual([attr("502", "child"), w.households.get("7")!.roles!["502"]], [false, "parent_guardian"]);
+  assert.deepEqual([attr("502", "child"), w.households.get("7")!.roles!["502"]], [false, "adult"]);
 });

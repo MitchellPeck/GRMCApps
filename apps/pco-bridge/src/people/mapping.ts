@@ -5,7 +5,7 @@ import type { Address, BreezeField, BreezePerson, Email, Phone } from "./types";
 export interface FieldMap { breezeFieldId: string; breezeName: string; target: string; valueKey: string; type: string; options: string[]; groups?: GroupRules }
 export type ValueMap = Map<string, Map<string, string>>; // breezeFieldId -> Breeze option -> PCO value
 
-/** adult = household adult (parent/guardian in PCO); other = other adult. */
+/** adult = household adult (in PCO: parent/guardian with a child at home, else adult); other = other adult. */
 export type Group = "child" | "adult" | "other";
 /**
  * Who is a child or an adult: the first rule that fits decides. field: a key of

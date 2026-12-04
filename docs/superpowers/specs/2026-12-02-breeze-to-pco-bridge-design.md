@@ -610,7 +610,7 @@ reason).
   two of the family. Before, a household missing one member was duplicated;
   duplicates already made are not cleaned up.
 - **Household adults:** rules give Adult, Other adult or Child and can use any Breeze
-  field, age included. Adult is always PCO's `parent_guardian`. Roles not yet written are kept in `people_roles_due` and retried. Household
+  field, age included. Adult is PCO's `parent_guardian` with a child at home, else `adult`. Roles not yet written are kept in `people_roles_due` and retried. Household
   adults come first when choosing a primary contact.
 - **Duplicate households:** found by name and shared members. Exact ones (same name and
   everyone already in the kept household, or the very same people) can be merged all at
@@ -620,8 +620,9 @@ reason).
 - **Two profiles for one person:** in households of the same name, people of the same name
   count as the same, so these are exact duplicates. The merged household keeps the profile
   the sync uses; the other is listed for merging in PCO (its API can't merge profiles).
-- **PCO refuses "adult" beside "parent_guardian" in one household**, even in passing, so
-  adults step through `other_adult`, and adults the rules don't cover become parents too.
+- **PCO's household role limits**, recorded in `fixtures/people-pco-roles.json`: a home
+  without children can't be all parents/guardians, and setting one adult there turns the
+  others into "other adult". `household-roles.test.ts` replays the recording.
 - **Adult/child set by hand in PCO stands:** if PCO differs from what the sync last set, a
   person changed it, so neither the update button nor the background sync changes it back.
   It moves again only when the rules' answer for that person changes.
