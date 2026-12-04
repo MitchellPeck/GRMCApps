@@ -175,3 +175,13 @@ test("a grown-up is made primary contact rather than a child when Breeze has no 
   assert.equal(h.primary, "501");
   assert.deepEqual(h.roles, { "501": "parent_guardian", "502": "child_or_dependent" });
 });
+
+test("a couple listed as adults both become parent/guardian, with someone the sync doesn't know in the home", { skip: !url }, async () => {
+  w.pco.set("599", pcoRecord("599", "Guest", "Smith", {}));
+  w.households.set("7", { name: "Smith", members: ["501", "503", "502", "599"], primary: "501", roles: { "502": "child_or_dependent" } }); // the rest: adult
+  await saveGroups(pool, rules);
+  const p = await go("child");
+  assert.deepEqual(p.problems, []);
+  assert.deepEqual(w.households.get("7")!.roles, { "501": "parent_guardian", "502": "child_or_dependent", "503": "parent_guardian", "599": "parent_guardian" });
+  assert.equal((await go("child")).roles, 0);
+});

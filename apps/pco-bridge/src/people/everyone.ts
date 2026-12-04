@@ -90,12 +90,12 @@ async function update(db: Pool, cfg: { breeze: any; pco: PcoCfg }, kind: Kind, p
   const rows: Array<{ breeze_id: string; pco_id: string; sent: SentState; data: BreezePerson }> =
     (await db.query("SELECT l.breeze_id, l.pco_id, l.sent, s.data FROM person_links l JOIN people_snapshot s USING (breeze_id) ORDER BY l.breeze_id")).rows;
   p.total = rows.length;
-  const problems = new Map<string, number>();
-  const problem = (e: unknown) => {
+  const problems = new Map<string, { n: number; what: (n: number) => string }>();
+  const problem = (e: unknown, what = people) => {
     const msg = (e as Error).message;
     if (isRateLimit(msg)) throw e;
-    problems.set(msg, (problems.get(msg) ?? 0) + 1);
-    p.problems = [...problems].map(([m, n]) => `${m} (${people(n)})`);
+    problems.set(msg, { n: (problems.get(msg)?.n ?? 0) + 1, what });
+    p.problems = [...problems].map(([m, x]) => `${m} (${x.what(x.n)})`);
   };
   const paused = async () => { if ((await getSetting(db, "people_syncing")) === "on") return false; p.error = "Paused"; return true; };
   const grouped = new Map<string, { group: Group; breezeId: string; sent: SentState }>();
@@ -128,7 +128,7 @@ async function update(db: Pool, cfg: { breeze: any; pco: PcoCfg }, kind: Kind, p
   const failed = new Set<string>();
   for (const h of new Set([...groups.keys()].flatMap((id) => pco.get(id)!.householdIds))) {
     if (await paused()) return;
-    try { p.roles += await PCO.setHouseholdRoles(cfg.pco, h, groups, deps); } catch (e) { failed.add(h); problem(e); }
+    try { p.roles += await PCO.setHouseholdRoles(cfg.pco, h, groups, deps); } catch (e) { failed.add(h); problem(e, (n) => `${n} ${n === 1 ? "household" : "households"}`); }
   }
   for (const [id, g] of grouped)
     if (g.sent.attrs.household_role !== g.group && !pco.get(id)!.householdIds.some((h) => failed.has(h)))

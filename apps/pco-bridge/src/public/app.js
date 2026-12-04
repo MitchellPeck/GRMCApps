@@ -446,7 +446,9 @@ async function showMerge() {
   try { p = (await api('/api/people/households/merge')).progress; } catch (e) { upTimers.merge = setTimeout(showMerge, 5000); return; }
   if (!p) return;
   document.getElementById('dh-msg').innerHTML = '<div class="alert ' + (p.error || p.problems.length ? 'alert-warn' : 'alert-info') + '">' +
-    (p.running ? 'Merging… ' : p.error ? 'Stopped: ' + esc(p.error) + '. ' : 'Finished. ') + p.merged + ' of ' + p.total + ' merged' + p.problems.map(function (x) { return '<br>' + esc(x); }).join('') + '</div>';
+    (p.running ? 'Merging… ' : p.error ? 'Stopped: ' + esc(p.error) + '. ' : 'Finished. ') + p.merged + ' of ' + p.total + ' merged' +
+    (p.extras.length && !p.running ? '<details><summary>' + p.extras.length + ' extra profiles left over</summary>These people have two profiles in Planning Center. Open the extra one and merge it into the other, keeping the other.' +
+      p.extras.map(function (x) { return '<br><a target="_blank" rel="noopener" href="https://people.planningcenteronline.com/people/AC' + encodeURIComponent(x.id) + '">' + esc(x.name) + '</a>'; }).join('') + '</details>' : '') + p.problems.map(function (x) { return '<br>' + esc(x); }).join('') + '</div>';
   if (p.running) { upTimers.merge = setTimeout(showMerge, 2000); dhData = dhData || true; } else if (dhData) findDup(); // show what's left
 }
 async function findDup() {
@@ -456,7 +458,7 @@ async function findDup() {
   setBtn(b, false);
 }
 function drawDup() {
-  const who = function (h) { return '<b>' + esc(h.name || 'Unnamed household') + '</b>: ' + h.members.map(function (m) { return esc(m.name); }).join(', '); };
+  const who = function (h) { return '<b>' + esc(h.name || 'Unnamed household') + '</b>: ' + h.members.map(function (m) { return esc(m.name || 'Someone'); }).join(', '); };
   const rows = function (kind) {
     return dhData[kind].map(function (p, i) {
       return '<div class="item"><div class="what">Keep ' + who(p.keep) + '<small>Merge in ' + who(p.dup) + '</small></div><div class="acts">' +
@@ -466,7 +468,7 @@ function drawDup() {
   };
   const e = dhData.exact.length, m = dhData.possible.length;
   document.getElementById('dh-list').innerHTML = !e && !m ? '<div class="empty">No duplicate households found.</div>' :
-    (e ? '<details open><summary><b>' + e + ' exact</b> (everyone in the duplicate is already in the one being kept)</summary>' + rows('exact') + '</details>' : '') +
+    (e ? '<details open><summary><b>' + e + ' exact</b> (same household, same people)</summary>' + rows('exact') + '</details>' : '') +
     (m ? '<details open><summary><b>' + m + ' to check</b> (some people in common; could be right, like a child with two homes)</summary>' + rows('possible') + '</details>' : '');
   document.getElementById('dh-all').hidden = !e;
 }

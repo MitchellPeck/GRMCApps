@@ -617,3 +617,8 @@ reason).
   once; the rest one by one, or "Keep both". A duplicate is deleted only after PCO shows
   everyone in the kept household. The sync also adopts a household holding one family
   member and nobody else, and never one that belongs to another Breeze family.
+- **Two profiles for one person:** in households of the same name, people of the same name
+  count as the same, so these are exact duplicates. The merged household keeps the profile
+  the sync uses; the other is listed for merging in PCO (its API can't merge profiles).
+- **PCO refuses "adult" beside "parent_guardian" in one household**, even in passing, so
+  adults step through `other_adult`, and adults the rules don't cover become parents too.

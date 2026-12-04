@@ -17,6 +17,15 @@ test("the very same people under another name is exact", () => {
   assert.deepEqual(ids(findDuplicates([h("1", "Smith", "a", "b"), h("2", "Jones", "a", "b")])).exact, [["1", "2"]]);
 });
 
+const n = (id: string, name: string, ...m: Array<[string, string]>) => ({ id, name, members: m.map(([x, y]) => ({ id: x, name: y })) });
+test("the same names count as the same people, even with a second profile", () => {
+  const a = n("1", "Gillen Household", ["1", "Donna Gillen"], ["2", "Craig Gillen"]);
+  assert.deepEqual(ids(findDuplicates([a, n("2", "Gillen Household", ["3", "craig gillen"], ["1", "Donna Gillen"])])), { exact: [["1", "2"]], possible: [] });
+  assert.deepEqual(ids(findDuplicates([a, n("2", "Gillen Household", ["3", "Craig Gillen"], ["4", "Donna Gillen"])])), { exact: [["1", "2"]], possible: [] });
+  // One shared name alone could be a father and son.
+  assert.deepEqual(ids(findDuplicates([a, n("2", "Gillen Household", ["3", "Craig Gillen"])])), { exact: [], possible: [["1", "2"]] });
+});
+
 test("same name with nobody in common is two families", () => {
   assert.deepEqual(ids(findDuplicates([h("1", "Smith", "a", "b"), h("2", "Smith", "c", "d")])), { exact: [], possible: [] });
 });
@@ -57,7 +66,7 @@ test("merging moves everyone, keeps their role, deletes the duplicate and repoin
   assert.deepEqual(v.possible[0].dup.members.map((m) => m.name), ["Mary Smith", "Kid Smith"]);
   const r = await startMerge(pool, [{ keep: "7", dup: "8" }], deps());
   await r.done;
-  assert.deepEqual(mergeProgress(), { running: false, total: 1, merged: 1, problems: [], error: "" });
+  assert.deepEqual(mergeProgress(), { running: false, total: 1, merged: 1, extras: [], problems: [], error: "" });
   assert.deepEqual([...w.households.keys()], ["7"]);
   assert.deepEqual(w.households.get("7")!.members, ["501", "502", "503"]);
   assert.equal(w.households.get("7")!.roles!["503"], "child_or_dependent");
@@ -81,4 +90,29 @@ test("households that no longer share anyone are left alone; off means no writes
   assert.deepEqual(ids(await duplicatesView(pool, deps())), { exact: [], possible: [] });
   await setSetting(pool, "people_syncing", "off");
   assert.equal((await startMerge(pool, [{ keep: "7", dup: "8" }], deps())).ok, false);
+});
+
+test("someone with two profiles is in the merged household once, as the profile the sync uses", { skip: !url }, async () => {
+  for (const linked of ["502", "504"]) {
+    w.pco.set("504", pcoRecord("504", "John", "Smith", {}));
+    w.households.clear();
+    w.households.set("7", { name: "Smith Household", members: ["501", "502"], primary: "502", roles: { "501": "parent_guardian", "502": "parent_guardian" } });
+    w.households.set("8", { name: "Smith Household", members: ["501", "504"], primary: "501" });
+    await pool.query("DELETE FROM person_links");
+    await pool.query("INSERT INTO person_links (breeze_id, pco_id, sent) VALUES ('1', $1, '{}')", [linked]);
+    await (await startMerge(pool, [{ keep: "7", dup: "8" }], deps())).done;
+    assert.deepEqual(mergeProgress()!.problems, []);
+    assert.deepEqual(w.households.get("7")!.members.sort(), ["501", linked]);
+    assert.equal(w.households.get("7")!.primary, linked);
+    assert.deepEqual(mergeProgress()!.extras, [{ id: linked === "502" ? "504" : "502", name: "John Smith" }]);
+    assert.equal(w.households.size, 1);
+  }
+});
+
+test("two people of the same name who are both in Breeze are both kept", { skip: !url }, async () => {
+  w.pco.set("504", pcoRecord("504", "John", "Smith", {}));
+  w.households.get("8")!.members = ["501", "504"];
+  await pool.query("INSERT INTO person_links (breeze_id, pco_id, sent) VALUES ('1','502','{}'), ('2','504','{}')");
+  await (await startMerge(pool, [{ keep: "7", dup: "8" }], deps())).done;
+  assert.deepEqual(w.households.get("7")!.members, ["501", "502", "504"]);
 });

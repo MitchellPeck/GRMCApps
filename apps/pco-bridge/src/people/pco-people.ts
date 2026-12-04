@@ -139,11 +139,16 @@ export async function createHousehold(cfg: PcoCfg, name: string, memberIds: stri
   return s(b?.data?.id);
 }
 
+/** PCO refuses "adult" and "parent_guardian" in one household, so an adult joins as the kind it has. */
 export async function addHouseholdMember(cfg: PcoCfg, householdId: string, personId: string, deps: PcoDeps = {}, role = ""): Promise<void> {
-  await write(cfg, "POST", `/people/v2/households/${encodeURIComponent(householdId)}/household_memberships`,
-    { data: { type: "HouseholdMembership", attributes: role ? { household_role: role } : {}, relationships: { person: { data: person(personId) } } } }, deps);
+  const add = (r: string) => write(cfg, "POST", `/people/v2/households/${encodeURIComponent(householdId)}/household_memberships`,
+    { data: { type: "HouseholdMembership", attributes: r ? { household_role: r } : {}, relationships: { person: { data: person(personId) } } } }, deps);
+  try { await add(role); }
+  catch (e) {
+    if (!/both adults and parent/i.test((e as Error).message)) throw e;
+    await add(role === "parent_guardian" ? "adult" : "parent_guardian");
+  }
 }
-
 export async function removeHouseholdMember(cfg: PcoCfg, householdId: string, personId: string, deps: PcoDeps = {}): Promise<void> {
   const { data } = await getAll(cfg, `/people/v2/households/${encodeURIComponent(householdId)}/household_memberships?per_page=100`, deps);
   const m = data.find((x: any) => s(x.relationships?.person?.data?.id) === personId);
@@ -157,17 +162,17 @@ export async function listHouseholds(cfg: PcoCfg, deps: PcoDeps = {}): Promise<P
   const names = new Map<string, string>(included.filter((x: any) => x.type === "Person")
     .map((x: any) => [s(x.id), s(x.attributes?.name) || `${s(x.attributes?.first_name)} ${s(x.attributes?.last_name)}`.trim()]));
   const out = data.map((h: any) => ({ id: s(h.id), name: s(h.attributes?.name),
-    members: (h.relationships?.people?.data ?? []).map((p: any) => ({ id: s(p.id), name: names.get(s(p.id)) ?? "Someone" })) }));
+    members: (h.relationships?.people?.data ?? []).map((p: any) => ({ id: s(p.id), name: names.get(s(p.id)) ?? "" })) }));
   if (out.length && out.every((h) => !h.members.length)) throw new Error("Planning Center didn't say who is in the households");
   return out;
 }
 
-export async function householdMembers(cfg: PcoCfg, householdId: string, deps: PcoDeps = {}): Promise<Array<{ personId: string; role: string }>> {
+export async function householdMembers(cfg: PcoCfg, householdId: string, deps: PcoDeps = {}): Promise<Array<{ personId: string; role: string; name: string }>> {
   const { data } = await getAll(cfg, `/people/v2/households/${encodeURIComponent(householdId)}/household_memberships?per_page=100`, deps);
   return data.map((m: any) => {
     const personId = s(m.relationships?.person?.data?.id);
     if (!personId) throw new Error("Planning Center listed a household member without saying who");
-    return { personId, role: s(m.attributes?.household_role) };
+    return { personId, role: s(m.attributes?.household_role), name: s(m.attributes?.person_name) };
   });
 }
 
@@ -179,29 +184,49 @@ export async function deleteHousehold(cfg: PcoCfg, householdId: string, deps: Pc
 const ROLES: Record<Group, string> = { child: "child_or_dependent", adult: "parent_guardian", other: "other_adult" };
 
 /**
- * Makes members' household roles agree with the rules; members not in `groups` are left alone.
- * Returns how many changed.
+ * Makes members' household roles agree with the rules; returns how many changed. Members not in
+ * `groups` are left alone, except that PCO refuses "adult" beside "parent_guardian": there, they
+ * become parents/guardians too (as PCO itself did when it introduced that role). For the same
+ * reason adults step through "other_adult", so the two never meet along the way.
  */
 export async function setHouseholdRoles(cfg: PcoCfg, householdId: string, groups: Map<string, Group>, deps: PcoDeps = {}): Promise<number> {
   const base = `/people/v2/households/${encodeURIComponent(householdId)}/household_memberships`;
   const { data } = await getAll(cfg, `${base}?per_page=100`, deps);
-  const members = data.map((m: any) => ({ id: s(m.id), role: s(m.attributes?.household_role), group: groups.get(s(m.relationships?.person?.data?.id)) }));
-  let changed = 0, problem: Error | null = null;
-  for (const m of members) {
-    if (!m.group || m.role === ROLES[m.group]) continue;
-    const role = ROLES[m.group];
-    try {
-      const b = await write(cfg, "PATCH", `${base}/${encodeURIComponent(m.id)}`, { data: { type: "HouseholdMembership", id: m.id, attributes: { household_role: role } } }, deps);
-      const saved = b?.data?.attributes?.household_role;
-      if (saved && saved !== role) throw new Error(`Planning Center kept the household role "${saved}" instead of "${role}"`);
-      changed++;
-    } catch (e) {
+  const members = data.map((m: any) => {
+    const role = s(m.attributes?.household_role), group = groups.get(s(m.relationships?.person?.data?.id));
+    return { id: s(m.id), role, want: group ? ROLES[group] : role };
+  });
+  if (members.some((m) => m.want === ROLES.adult)) for (const m of members) if (m.want === "adult") m.want = ROLES.adult;
+  const set = async (m: { id: string; role: string }, role: string) => {
+    const b = await write(cfg, "PATCH", `${base}/${encodeURIComponent(m.id)}`, { data: { type: "HouseholdMembership", id: m.id, attributes: { household_role: role } } }, deps);
+    const saved = b?.data?.attributes?.household_role;
+    if (saved && saved !== role) throw new Error(`Planning Center kept the household role "${saved}" instead of "${role}"`);
+    m.role = role;
+  };
+  const todo = members.filter((m) => m.role !== m.want);
+  const toParent = todo.filter((m) => m.want === ROLES.adult);
+  const plain = toParent.filter((m) => m.role === "adult");
+  const steps: Array<[(typeof members)[number], string]> = [
+    ...todo.filter((m) => m.want !== ROLES.adult).map((m) => [m, m.want] as [typeof m, string]),
+    ...plain.slice(1).map((m) => [m, ROLES.other] as [typeof m, string]),
+    ...plain.slice(0, 1).map((m) => [m, m.want] as [typeof m, string]),
+    ...toParent.filter((m) => m !== plain[0]).map((m) => [m, m.want] as [typeof m, string]),
+  ];
+  let problem: Error | null = null;
+  for (const [m, role] of steps) {
+    try { await set(m, role); }
+    catch (e) {
       if (/too busy|Couldn't reach/.test((e as Error).message)) throw e;
-      problem = e as Error; // the rest of the household still gets theirs
+      problem ??= e as Error; // the rest of the household still gets theirs
     }
   }
   if (problem) throw problem;
-  return changed;
+  return todo.length;
+}
+
+export async function householdPrimary(cfg: PcoCfg, householdId: string, deps: PcoDeps = {}): Promise<string> {
+  const b = await write(cfg, "GET", `/people/v2/households/${encodeURIComponent(householdId)}`, undefined, deps);
+  return s(b?.data?.relationships?.primary_contact?.data?.id);
 }
 
 export async function setHouseholdPrimary(cfg: PcoCfg, householdId: string, personId: string, deps: PcoDeps = {}): Promise<void> {

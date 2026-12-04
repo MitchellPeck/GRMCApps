@@ -185,14 +185,23 @@ export function peopleFetch(w: PeopleWorld): FetchFn {
     m = /^\/people\/v2\/households\/(\w+)(?:\/household_memberships(?:\/(\w+))?)?$/.exec(path);
     if (m) {
       const h = w.households.get(m[1])!;
+      // PCO's own rule, checked on every write.
+      const mixed = (roles: Record<string, string>) => {
+        const all = h.members.concat(Object.keys(roles)).map((pid) => roles[pid] ?? h.roles?.[pid] ?? "adult");
+        return all.includes("adult") && all.includes("parent_guardian");
+      };
+      const refuseMix = () => json({ errors: [{ title: "Validation Error", detail: "A household cannot have both adults and parent/guardians." }] }, 422);
+      if (path.endsWith(m[1]) && method === "GET") return json({ data: { id: m[1], relationships: { primary_contact: { data: { id: h.primary } } } } });
       if (path.endsWith("household_memberships") && method === "GET")
-        return json({ data: h.members.map((pid) => ({ id: "hm" + pid, attributes: { household_role: h.roles?.[pid] ?? "adult" }, relationships: { person: { data: { id: pid } } } })), links: {} });
+        return json({ data: h.members.map((pid) => ({ id: "hm" + pid, attributes: { household_role: h.roles?.[pid] ?? "adult", person_name: `${w.pco.get(pid)?.attributes.first_name} ${w.pco.get(pid)?.attributes.last_name}` }, relationships: { person: { data: { id: pid } } } })), links: {} });
       if (path.endsWith("household_memberships") && method === "POST") {
         const pid = body.data.relationships.person.data.id, role = body.data.attributes?.household_role;
+        if (mixed({ [pid]: role ?? "adult" })) return refuseMix();
         h.members.push(pid);
         if (role) h.roles = { ...h.roles, [pid]: role };
         return json({ data: {} }, 201); }
       if (m[2] && method === "DELETE") { h.members = h.members.filter((pid) => "hm" + pid !== m![2]); return json(null, 204); }
+      if (m[2] && method === "PATCH" && mixed({ [m[2].slice(2)]: body.data.attributes.household_role })) return refuseMix();
       if (m[2] && method === "PATCH") { h.roles = { ...h.roles, [m[2].slice(2)]: body.data.attributes.household_role }; return json({ data: {} }); }
       if (method === "DELETE") { w.households.delete(m[1]); return json(null, 204); }
       if (method === "PATCH") { h.primary = body.data.relationships.primary_contact.data.id; return json({ data: {} }); }
