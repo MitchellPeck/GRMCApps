@@ -430,9 +430,22 @@ function showDetail(){
 document.getElementById('btn-back').addEventListener('click', showList);
 
 // ── Identity ────────────────────────────────────────────────────────────────
+// The technical setup (API key, voice recognition) is a hub administrator's:
+// the server refuses anyone else, so for them it is shown but can't be changed.
+var isHubAdmin=false, voiceCheckRunning=false;
+function applyAdminSetup(){
+  var note=document.getElementById('admin-only-note'); if(note) note.hidden=isHubAdmin;
+  ['s-anthropic','btn-save-settings','s-voice-mode'].forEach(function(id){
+    var el=document.getElementById(id); if(el) el.disabled=!isHubAdmin;
+  });
+  var check=document.getElementById('btn-voice-check'); if(check) check.disabled=!isHubAdmin || voiceCheckRunning;
+  document.querySelectorAll('[data-voice-level]').forEach(function(b){ b.disabled=!isHubAdmin; });
+}
 function loadMe(){
   api('/api/me').then(function(m){
     document.getElementById('me-label').textContent = m.name || m.email || '';
+    isHubAdmin=!!m.isAdmin;
+    applyAdminSetup();
   }).catch(function(){});
 }
 
@@ -619,7 +632,8 @@ function renderVoiceSettings(res){
   }
   el.innerHTML=html;
   var run=document.getElementById('btn-voice-check');
-  if(run){ run.disabled=c.status==='running'; run.textContent=c.status==='done' ? 'Check again' : 'Check against past meetings'; }
+  voiceCheckRunning=c.status==='running';
+  if(run){ run.disabled=voiceCheckRunning; run.textContent=c.status==='done' ? 'Check again' : 'Check against past meetings'; }
   el.querySelectorAll('[data-voice-level]').forEach(function(b){
     b.addEventListener('click', function(){
       api('/api/settings', { method:'POST', body:{ voiceThreshold:Number(b.getAttribute('data-voice-level')) } }).then(function(r){
@@ -629,6 +643,7 @@ function renderVoiceSettings(res){
       });
     });
   });
+  applyAdminSetup();
   clearTimeout(voiceCheckTimer);
   if(c.status==='running') voiceCheckTimer=setTimeout(loadSettings, 3000);
 }

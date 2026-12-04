@@ -1888,7 +1888,9 @@ test("settings: the voice check's results show each level, the recommended one, 
       { threshold: 0.55, correct: 24, wrong: 3, missed: 1, newcomers: 30, newcomerWrong: 9 },
       { threshold: 0.6, correct: 22, wrong: 0, missed: 4, newcomers: 30, newcomerWrong: 1 },
     ] } }) : { ok: true });
-  w.eval("loadSettings()");
+  // Setting the level is a hub administrator's: for anyone else the buttons are greyed out (see below).
+  await flush(); // the page's own /api/me answer lands first
+  w.eval("isHubAdmin = true; loadSettings()");
   await flush();
   const box = doc.getElementById("voice-check");
   assert.match(box.textContent, /Voices learned for 3 people/);
@@ -1904,11 +1906,37 @@ test("settings: the voice check's results show each level, the recommended one, 
   assert.deepEqual(post!.body, { voiceThreshold: 0.6 });
 });
 
+test("settings: the technical setup is shown but locked unless you are a hub administrator", { skip }, async () => {
+  const { w, doc } = boot();
+  const rows = [{ threshold: 0.55, correct: 24, wrong: 3, missed: 1, newcomers: 30, newcomerWrong: 9 },
+    { threshold: 0.6, correct: 22, wrong: 0, missed: 4, newcomers: 30, newcomerWrong: 1 }];
+  const me = { isAdmin: false };
+  stubFetch(w, (p) => p === "/api/settings" ? voiceSettings({ voiceCheck: { status: "done", meetings: 6, voices: 30, people: 7, recommended: 0.6, rows } })
+    : p === "/api/me" ? { ok: true, email: "staff@x.org", name: "Staff", isAdmin: me.isAdmin } : { ok: true });
+  const locked = () => ["s-anthropic", "btn-save-settings", "s-voice-mode", "btn-voice-check"].map((id) => doc.getElementById(id).disabled);
+  w.eval("loadMe(); loadSettings()");
+  await flush();
+  assert.equal(doc.getElementById("admin-only-note").hidden, false);
+  assert.deepEqual(locked(), [true, true, true, true]);
+  assert.ok([...doc.querySelectorAll("[data-voice-level]")].every((b: any) => b.disabled), "the Use buttons too");
+  // How the minutes are written stays theirs to edit.
+  assert.equal(doc.getElementById("s-report-instructions").disabled, false);
+  assert.equal(doc.getElementById("btn-save-style").disabled, false);
+
+  me.isAdmin = true;
+  w.eval("loadMe(); loadSettings()");
+  await flush();
+  assert.equal(doc.getElementById("admin-only-note").hidden, true);
+  assert.deepEqual(locked(), [false, false, false, false]);
+  assert.ok([...doc.querySelectorAll("[data-voice-level]")].every((b: any) => !b.disabled));
+});
+
 test("settings: a running voice check shows progress, and the mode saves on change", { skip }, async () => {
   const { w, doc } = boot();
   const calls = stubFetch(w, (p) => p === "/api/settings"
     ? voiceSettings({ voiceMode: "auto", voiceCheck: { status: "running", progress: { done: 2, total: 5 } } }) : { ok: true });
-  w.eval("loadSettings()");
+  await flush(); // the page's own /api/me answer lands first
+  w.eval("isHubAdmin = true; loadSettings()");
   await flush();
   w.eval("clearTimeout(voiceCheckTimer)");
   assert.match(doc.getElementById("voice-check").textContent, /Checking past meetings \(2 of 5\)/);

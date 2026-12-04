@@ -1,15 +1,22 @@
 import { FastifyInstance } from "fastify";
 import { pool } from "../db";
+import { ADMIN_ONLY_ERROR, getIdentity, requireHubAdmin } from "../identity";
 import { getSettingsView, setSetting } from "../settings";
 import { getVoiceSettings, learnedVoiceCounts, setVoiceSettings } from "../voices";
 import { currentVoiceCheck, enqueueVoiceCheck } from "../transcribeQueue";
 
-interface SaveBody {
+export interface SaveBody {
   anthropicKey?: string;
   reportInstructions?: string;
   reportExample?: string;
   voiceMode?: string;
   voiceThreshold?: number;
+}
+
+/** The API key (never blank: blank means "keep it") or either voice recognition choice. */
+export function changesTechnicalSetup(s: SaveBody): boolean {
+  return (typeof s.anthropicKey === "string" && s.anthropicKey.trim() !== "")
+    || s.voiceMode !== undefined || s.voiceThreshold !== undefined;
 }
 
 export async function settingsRoutes(app: FastifyInstance): Promise<void> {
@@ -29,9 +36,14 @@ export async function settingsRoutes(app: FastifyInstance): Promise<void> {
     }
   });
 
-  app.post("/api/settings", async (req) => {
+  // The report style is anyone's to edit. The "Technical setup" part of the
+  // page (the API key, and how voices are recognised for every meeting) is a
+  // hub administrator's, and a request that touches it saves nothing otherwise.
+  app.post("/api/settings", async (req, reply) => {
     try {
       const s = (req.body ?? {}) as SaveBody;
+      if (changesTechnicalSetup(s) && !getIdentity(req).isAdmin)
+        return reply.code(403).send({ ok: false, error: ADMIN_ONLY_ERROR });
       if (s.anthropicKey && s.anthropicKey.trim())
         await setSetting(pool, "anthropic_api_key", s.anthropicKey.trim());
       // Report style: sent together, and an empty value clears it.
@@ -48,7 +60,7 @@ export async function settingsRoutes(app: FastifyInstance): Promise<void> {
   });
 
   // Learn voices from past meetings and measure how well they match.
-  app.post("/api/voices/check", async () => {
+  app.post("/api/voices/check", { preHandler: requireHubAdmin }, async () => {
     const started = await enqueueVoiceCheck();
     return started ? { ok: true } : { ok: false, error: "A check is already running." };
   });
