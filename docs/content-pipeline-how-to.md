@@ -24,14 +24,43 @@ Each event, department and series has a **Drafting** section on its page:
 
 - **Source:** where material comes from. None; a Mailchimp newsletter (say
   which by text in its subject, such as "grace notes", and which issue to
-  use); or a podcast episode from Buzzsprout.
+  use); Grace Notes on the church website; or a podcast episode from
+  Buzzsprout.
 - **Instructions:** what each post should do.
 - **Background:** the event's notes, which Claude reads too.
 
 **Draft with Claude** on any post uses its event's drafting. The editor shows
 which issue or episode it will use. Click **Change** to pick another, or
-**Paste content instead** if Mailchimp or Buzzsprout isn't reachable. A post
-remembers the issue it was drafted from.
+**Paste content instead** if Mailchimp, the church website or Buzzsprout
+isn't reachable. A post remembers the issue it was drafted from.
+
+### Grace Notes on the church website
+
+Grace Notes is written and sent from the church website now, so the
+**Grace Notes (church website)** source reads the issue there. It works
+before the issue goes out: the editor marks it **Not sent yet**, and Claude
+is told not to describe it as already out.
+
+- **Which issue:** the newest one dated on or before the Sunday after the
+  post. A Wednesday post gets that Wednesday's issue. **Change** lists the
+  recent issues to pick another.
+- **What is read:** only the public version. Sections marked members-only on
+  the website (the prayer list, the minister on call) never reach this app or
+  Claude.
+- **The link:** the website's Grace Notes page.
+
+**Turning it on** (once):
+
+1. The website's api has `SOCIAL_POSTS_SECRET` set and is deployed (see
+   GRMC-Online's `docs/platform-setup.md`).
+2. A hub administrator opens **Settings → Church website** and enters the
+   api's address and that same key.
+3. Open the Grace Notes series, **Edit the series → Drafting**, and change
+   **Source** to **Grace Notes (church website)**. Posts already drafted from
+   a Mailchimp issue keep theirs until you click **Change**.
+
+If the editor says "The church website isn't connected", step 2 hasn't been
+done. "The church website answered 401" means the two keys don't match.
 
 A post, or a recurring post, can have its own instructions under **Drafting
 for this post**. The Saturday invite works this way: its instructions write an
@@ -82,7 +111,8 @@ Quote one line that landed. Invite people back next Sunday."*
 
 ## Settings
 
-Keys for Anthropic, Mailchimp, Buzzsprout, Metricool and image hosting, the
+Keys for Anthropic, Mailchimp, the church website, Buzzsprout, Metricool and
+image hosting, the
 default post time, and the **house voice** (the rules every draft follows)
 are in the **Settings** tab.
 

@@ -1020,11 +1020,12 @@ function draftingCardHtml(e) {
     + '<p class="hint pl-under">How Draft with Claude writes this event’s posts. A recurring post or a single post can override the instructions.'
     + ' Background comes from the event’s notes'+(e.notes ? '' : ' (empty: <button class="pl-link" type="button" data-act="edit-event" data-id="'+esc(e.id)+'">add some</button>)')+'.</p>'
     + '<div class="row2"><div class="field"><label for="dr-kind">Source</label><select id="dr-kind" name="kind" data-act="dr-kind">'
-    +   opt('none', 'None', src.kind) + opt('mailchimp', 'A Mailchimp newsletter', src.kind) + opt('buzzsprout', 'A podcast episode (Buzzsprout)', src.kind) + opt('sermon', 'A video (uploaded to each post)', src.kind) + opt('youtube', 'A YouTube video’s captions (picked for each post)', src.kind) + '</select></div>'
+    +   opt('none', 'None', src.kind) + opt('mailchimp', 'A Mailchimp newsletter', src.kind) + opt('gracenotes', 'Grace Notes (church website)', src.kind) + opt('buzzsprout', 'A podcast episode (Buzzsprout)', src.kind) + opt('sermon', 'A video (uploaded to each post)', src.kind) + opt('youtube', 'A YouTube video’s captions (picked for each post)', src.kind) + '</select></div>'
     + '<div class="field" data-dr="mailchimp"><label for="dr-subject">Campaigns whose subject contains</label>'
     +   '<input id="dr-subject" type="text" name="subjectContains" value="'+esc(src.subjectContains || '')+'" placeholder="grace notes"></div></div>'
     + '<div class="field" data-dr="mailchimp"><label for="dr-cutoff">Which issue</label><select id="dr-cutoff" name="cutoff">'
     +   ['latest', 'postDate', 'followingSunday'].map(function(c){ return opt(c, CUTOFF_LABELS[c], src.cutoff || 'latest'); }).join('') + '</select></div>'
+    + '<p class="hint" data-dr="gracenotes">The issue for the post’s week on the church website, whether or not it has been sent yet. Only its public version is read.</p>'
     + '<div class="field"><label for="dr-instr">Instructions for each post</label>'
     +   '<textarea id="dr-instr" name="instructions" class="pl-instr" placeholder="What each post should do, e.g. Warm summary of what’s inside this week’s issue. End with the link.">'+esc(d.instructions || '')+'</textarea></div>'
     + '<div class="field" data-dr="buzzsprout"><span class="lbl">Angles</span><div id="dr-angles">'+(d.angles || []).map(angleRowHtml).join('')+'</div>'
@@ -1917,6 +1918,13 @@ function showSourceChoices(kind) {
                    label: ep.label + (ep.isPublished ? '' : ' (not out yet)') };
         });
       })
+    : kind === 'gracenotes'
+    ? api('GET', '/api/pipeline/sources/issues').then(function(d){
+        return d.issues.map(function(i){
+          return { ref: { kind: 'gracenotes', id: i.id, title: i.title, url: i.url, date: i.issueDate },
+                   label: i.title + (i.isDraft ? ' (not sent)' : '') + (i.dateLine ? ' — ' + i.dateLine : '') };
+        });
+      })
     : api('GET', '/api/pipeline/sources/campaigns?subject=' + encodeURIComponent(eff.source.subjectContains || '')).then(function(d){
         return d.campaigns.map(function(c){
           return { ref: { kind: 'mailchimp', id: c.id, title: c.subject, url: c.archiveUrl, date: c.issueDate },
@@ -2352,6 +2360,10 @@ function renderSettings(main, arg) {
       + '<section class="card"><h3 class="ct">Mailchimp</h3><div class="row2">'
       +   '<div class="field"><label for="st-mk">API key</label><input id="st-mk" type="text" name="mailchimpKey" autocomplete="off" placeholder="xxxxxxxx-us21">'+keyHint(s.hasMailchimp, 'A key')+'</div>'
       +   '<div class="field"><label for="st-ms">Server prefix</label><input id="st-ms" type="text" name="mailchimpServer" value="'+esc(s.mailchimpServer)+'" placeholder="us21"></div></div></section>'
+      + '<section class="card"><h3 class="ct">Church website</h3>'
+      +   '<p class="hint pl-under">Lets Draft with Claude read this week’s Grace Notes from the church website. Only the public version is read.</p><div class="row2">'
+      +   '<div class="field"><label for="st-su">Address of the website’s api</label><input id="st-su" type="text" name="siteApiUrl" value="'+esc(s.siteApiUrl)+'" placeholder="https://api.grmc.app"></div>'
+      +   '<div class="field"><label for="st-sk">Key</label><input id="st-sk" type="text" name="siteApiKey" autocomplete="off" placeholder="The same key the website has">'+keyHint(s.hasSiteApi, 'A key')+'</div></div></section>'
       + '<section class="card"><h3 class="ct">Podcast (Buzzsprout)</h3>'
       +   '<div class="field"><label for="st-bz">API token</label><input id="st-bz" type="text" name="buzzsproutToken" autocomplete="off" placeholder="From Profile → API in Buzzsprout">'
       +   '<div class="hint">'+(s.hasBuzzsprout ? 'Connected' + (s.buzzsproutPodcastName ? ' to '+esc(s.buzzsproutPodcastName) : '') + '.' : 'Not connected.')+'</div></div>'
@@ -2406,7 +2418,7 @@ function renderSettings(main, arg) {
 // Keys and connections are a hub administrator's (the server refuses anyone
 // else). For everyone else those boxes are greyed out, so Save sends only the
 // everyday settings: a disabled box is left out of the form.
-var TECHNICAL_FIELDS = ['anthropicKey', 'mailchimpKey', 'mailchimpServer', 'buzzsproutToken', 'buzzsproutPodcastId', 'buzzsproutPodcastName',
+var TECHNICAL_FIELDS = ['anthropicKey', 'mailchimpKey', 'mailchimpServer', 'siteApiUrl', 'siteApiKey', 'buzzsproutToken', 'buzzsproutPodcastId', 'buzzsproutPodcastName',
   'youtubeClientId', 'youtubeClientSecret', 'metricoolToken', 'metricoolUserId', 'metricoolBlogId',
   'r2AccountId', 'r2AccessKeyId', 'r2SecretAccessKey', 'r2Bucket', 'r2PublicBaseUrl', 'resendKey', 'mailFrom', 'publicBaseUrl',
   'breezeSubdomain', 'breezeKey'];
