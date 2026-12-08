@@ -24,6 +24,10 @@ test("an address is tidied", () => {
   assert.equal(cleanApiUrl(""), "");
   assert.throws(() => cleanApiUrl("ftp://x"), /isn't a web address/);
   assert.throws(() => cleanApiUrl("not an address"), /isn't a web address/);
+  // The setup guide's check is a full route address: pasted whole, only the api's own address is kept.
+  assert.equal(cleanApiUrl("https://api.grmc.app/social-posts/grace-notes"), "https://api.grmc.app");
+  assert.equal(cleanApiUrl("https://api.grmc.app/social-posts/grace-notes/"), "https://api.grmc.app");
+  assert.equal(cleanApiUrl("https://example.org/api"), "https://example.org/api", "an api under a path stays");
 });
 
 test("one honest date line", () => {
@@ -44,6 +48,15 @@ test("the issue for a post's week", () => {
   assert.equal(pickSiteIssue(list, null)?.id, "dec16", "no date: newest");
   assert.equal(pickSiteIssue(list, "2026-01-01")?.id, "dec16", "nothing old enough: newest");
   assert.equal(pickSiteIssue([], "2026-12-09"), null);
+});
+
+test("an issue that hasn't gone out yet is marked, scheduled or not", async () => {
+  const f: FetchFn = async () => json(200, { issues: [
+    raw("a", "2026-12-09", "scheduled", "2026-12-09T23:00:00Z"), raw("b", "2026-12-09", "draft"), raw("c", "2026-12-09", "failed"),
+    raw("d", "2026-12-02", "sending"), raw("e", "2026-12-02", "sent", "2026-12-02T23:00:00Z"),
+  ] });
+  const list = await listSiteIssues(poolWith(CONNECTED), f);
+  assert.deepEqual(list.map((i: SiteIssue) => [i.id, i.isDraft]), [["a", true], ["b", true], ["c", true], ["d", false], ["e", false]]);
 });
 
 test("not connected", async () => {

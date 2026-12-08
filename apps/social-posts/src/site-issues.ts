@@ -37,11 +37,14 @@ export function cleanApiUrl(raw: string): string {
   let u: URL;
   try { u = new URL(withScheme); } catch { throw new Error("That isn't a web address."); }
   if ((u.protocol !== "https:" && u.protocol !== "http:") || !u.hostname || /\s/.test(s)) throw new Error("That isn't a web address.");
-  return (u.origin + u.pathname).replace(/\/+$/, "");
+  // The setup guide's check is the full route; pasted whole, keep only the api's own address.
+  return (u.origin + u.pathname).replace(/\/+$/, "").replace(/\/social-posts\/grace-notes$/, "");
 }
 
-// Not sent and not on its way: a draft, or a send that failed (it's back in the writer's hands).
-const isDraftStatus = (status: string): boolean => status === "draft" || status === "failed";
+// Not out yet: a draft, a send that failed (it's back in the writer's hands), or one scheduled
+// for later. The Wednesday post is usually drafted while the issue waits for 6 PM, and Claude
+// must not write as though it has arrived.
+const isDraftStatus = (status: string): boolean => status === "draft" || status === "failed" || status === "scheduled";
 
 /** One honest line about which issue this is and where it stands, e.g. "Issue Dec 9, 2026 · draft". */
 export function siteDateLine(i: { issueDate: string; status: string; goesOutAt: string | null }, tz: string = DEFAULT_TZ): string {
