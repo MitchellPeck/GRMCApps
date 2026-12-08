@@ -3,22 +3,15 @@
 // text someone pasted. Fetched only when asked (opening the editor's source
 // panel, or drafting), never on a schedule.
 import { Pool } from "pg";
-import { addDays } from "../dates";
 import { CampaignSummary, getCampaignText, listCampaigns } from "../mailchimp";
 import { getEpisode } from "../buzzsprout";
-import { Cutoff, SourceConfig, SourceRef } from "./drafting";
+import { Cutoff, SourceConfig, SourceRef, cutoffDate } from "./drafting";
 import { SourceContent } from "./prompt";
 import { SermonOpts, durationLabel, getSermon, notReadyMessage, sermonOpts } from "./sermons";
 import { startEpisodeTranscript } from "./episode-audio";
 import { getCaptions, getVideo } from "../youtube";
 
-/** The last day an issue may have been created on, or null for "newest". */
-export function cutoffDate(cutoff: Cutoff, postDate: string | null): string | null {
-  if (!postDate || cutoff === "latest") return null;
-  if (cutoff === "postDate") return postDate;
-  const dow = new Date(postDate + "T12:00:00Z").getUTCDay();
-  return addDays(postDate, (7 - dow) % 7);
-}
+export { cutoffDate };
 
 /**
  * The issue a post should draft from: the newest created on or before the

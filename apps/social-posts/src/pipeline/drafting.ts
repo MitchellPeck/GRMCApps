@@ -2,12 +2,21 @@
 // source material comes from and what each post should do. An event holds the
 // profile; a recurring post or a single post may override its instructions
 // and/or source. Pure.
+import { addDays } from "../dates";
 import { Result } from "./rules";
 
 export const SOURCE_KINDS = ["none", "mailchimp", "buzzsprout", "sermon", "youtube"] as const;
 export type SourceKind = typeof SOURCE_KINDS[number];
 export const CUTOFFS = ["latest", "postDate", "followingSunday"] as const;
 export type Cutoff = typeof CUTOFFS[number];
+
+/** The last day an issue may be dated (or have been created) on, or null for "newest". */
+export function cutoffDate(cutoff: Cutoff, postDate: string | null): string | null {
+  if (!postDate || cutoff === "latest") return null;
+  if (cutoff === "postDate") return postDate;
+  const dow = new Date(postDate + "T12:00:00Z").getUTCDay();
+  return addDays(postDate, (7 - dow) % 7);
+}
 
 export interface SourceConfig { kind: SourceKind; subjectContains?: string; cutoff?: Cutoff }
 export interface Angle { key: string; label: string; instructions: string; offsetDays: number }
