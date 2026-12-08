@@ -1,5 +1,5 @@
 // Where a post's source material comes from: the Mailchimp issue the profile
-// points at for this post's date, the Buzzsprout episode it's pinned to, or
+// points at for this post's date, that week's Grace Notes on the church website, the Buzzsprout episode it's pinned to, or
 // text someone pasted. Fetched only when asked (opening the editor's source
 // panel, or drafting), never on a schedule.
 import { Pool } from "pg";
@@ -10,6 +10,7 @@ import { SourceContent } from "./prompt";
 import { SermonOpts, durationLabel, getSermon, notReadyMessage, sermonOpts } from "./sermons";
 import { startEpisodeTranscript } from "./episode-audio";
 import { getCaptions, getVideo } from "../youtube";
+import { FetchFn, getSiteIssueText, listSiteIssues, pickSiteIssue } from "../site-issues";
 
 export { cutoffDate };
 
@@ -33,7 +34,7 @@ export function pickCampaign(campaigns: CampaignSummary[], cutoff: Cutoff, postD
  * returns null: the editor asks which episode.
  */
 export async function resolveSource(
-  pool: Pool, source: SourceConfig, ref: SourceRef | null, postDate: string | null, opts: SermonOpts = sermonOpts(),
+  pool: Pool, source: SourceConfig, ref: SourceRef | null, postDate: string | null, opts: SermonOpts = sermonOpts(), fetchFn: FetchFn = fetch,
 ): Promise<SourceContent | null> {
   if (ref?.kind === "manual") {
     return { kind: "manual", id: "", title: ref.title || "Pasted content", url: ref.url || "", date: "", dateLine: "", content: ref.content || "" };
@@ -78,6 +79,18 @@ export async function resolveSource(
       if (rec.status === "ready") out.transcript = rec.transcript.slice(0, 60000);
     }
     return out;
+  }
+  // Grace Notes on the church website: the issue picked on the post, else the
+  // one for the post's week. Its words are the public edition, sent or not.
+  if (ref?.kind === "gracenotes" || (!ref && source.kind === "gracenotes")) {
+    let id = ref?.id || "";
+    if (!id) {
+      const picked = pickSiteIssue(await listSiteIssues(pool, fetchFn), postDate);
+      if (!picked) throw new Error("The church website has no Grace Notes issues yet.");
+      id = picked.id;
+    }
+    const { issue, text } = await getSiteIssueText(pool, id, fetchFn);
+    return { kind: "gracenotes", id: issue.id, title: issue.title, url: issue.url, date: issue.issueDate, dateLine: issue.dateLine, content: text, isDraft: issue.isDraft };
   }
   if (ref?.kind === "mailchimp" || source.kind === "mailchimp") {
     let summary: CampaignSummary | null = null;

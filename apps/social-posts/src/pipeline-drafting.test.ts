@@ -1,6 +1,6 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
-import { GENERIC_INSTRUCTIONS, effectiveProfile, parseOverride, parseProfile, parseSourceRef } from "./pipeline/drafting";
+import { GENERIC_INSTRUCTIONS, effectiveProfile, parseOverride, parseProfile, parseSource, parseSourceRef } from "./pipeline/drafting";
 
 test("profiles validate their source, instructions and angles", () => {
   assert.ok(parseProfile({}).ok, "an empty profile is fine");
@@ -54,4 +54,14 @@ test("a series' own source beats the event's, and says so", () => {
   assert.equal(e.sourceFrom, "recurrence");
   const e2 = effectiveProfile({ notes: "", drafting: { source: { kind: "youtube" } } }, { drafting: {} }, { drafting: {} });
   assert.deepEqual([e2.source.kind, e2.sourceFrom], ["youtube", "event"]);
+});
+
+test("the website's Grace Notes is a source with no options", () => {
+  assert.deepEqual(parseSource({ kind: "gracenotes", subjectContains: "x", cutoff: "latest" }), { ok: true, value: { kind: "gracenotes" } });
+  assert.deepEqual(parseSourceRef({ kind: "gracenotes", id: "abc", title: "Grace Notes", date: "2026-12-09" }),
+    { ok: true, value: { kind: "gracenotes", id: "abc", title: "Grace Notes", date: "2026-12-09" } });
+  assert.equal(parseSourceRef({ kind: "gracenotes" }).ok, false, "needs an id");
+  const bad = parseSource({ kind: "newsletter" });
+  assert.equal(bad.ok, false);
+  assert.match((bad as { error: string }).error, /Grace Notes on the church website/);
 });

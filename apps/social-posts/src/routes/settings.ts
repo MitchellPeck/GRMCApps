@@ -4,12 +4,15 @@ import { pool as appPool } from "../db";
 import { getIdentity } from "../identity";
 import { TECHNICAL_ONLY_ERROR, changesTechnicalSetup } from "../settings-access";
 import { cleanSubdomain } from "../breeze";
+import { cleanApiUrl } from "../site-issues";
 import { getSetting, getSettingsView, setSetting } from "../settings";
 
 interface SaveBody {
   anthropicKey?: string;
   mailchimpKey?: string;
   mailchimpServer?: string;
+  siteApiUrl?: string;
+  siteApiKey?: string;
   metricoolToken?: string;
   metricoolUserId?: string;
   metricoolBlogId?: string;
@@ -57,7 +60,6 @@ function parseSchedule(s: SaveBody): string | { dow?: string; times: Record<stri
   }
   return { dow, times };
 }
-
 export async function settingsRoutes(app: FastifyInstance, opts: { db?: Pool } = {}): Promise<void> {
   const pool = opts.db ?? appPool;
   app.get("/api/settings", async () => {
@@ -85,6 +87,10 @@ export async function settingsRoutes(app: FastifyInstance, opts: { db?: Pool } =
         if (!c) return { ok: false, error: "Breeze subdomain can only use letters, numbers and hyphens." };
         breezeSub = c;
       }
+      let siteApiUrl = "";
+      if (s.siteApiUrl && s.siteApiUrl.trim()) {
+        try { siteApiUrl = cleanApiUrl(s.siteApiUrl); } catch (e) { return { ok: false, error: (e as Error).message }; }
+      }
       let calendars: string[] | undefined;
       if (s.breezeCalendars !== undefined) {
         if (!Array.isArray(s.breezeCalendars) || s.breezeCalendars.some((c) => typeof c !== "string"))
@@ -101,6 +107,9 @@ export async function settingsRoutes(app: FastifyInstance, opts: { db?: Pool } =
         await setSetting(pool, "mailchimp_api_key", s.mailchimpKey.trim());
       if (s.mailchimpServer && s.mailchimpServer.trim())
         await setSetting(pool, "mailchimp_server", s.mailchimpServer.trim());
+      if (siteApiUrl) await setSetting(pool, "site_api_url", siteApiUrl);
+      if (s.siteApiKey && s.siteApiKey.trim())
+        await setSetting(pool, "site_api_key", s.siteApiKey.trim());
       if (s.metricoolToken && s.metricoolToken.trim())
         await setSetting(pool, "metricool_token", s.metricoolToken.trim());
       if (s.metricoolUserId && s.metricoolUserId.trim())

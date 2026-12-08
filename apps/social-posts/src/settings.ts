@@ -20,6 +20,9 @@ export interface SettingsView {
   hasAnthropicKey: boolean;
   mailchimpServer: string;
   hasMailchimp: boolean;
+  /** The church website's api (Grace Notes issues): its address, and whether address and key are both set. */
+  siteApiUrl: string;
+  hasSiteApi: boolean;
   hasMetricool: boolean;
   metricoolUserId: string;
   metricoolBlogId: string;
@@ -55,6 +58,7 @@ export async function getSettingsView(pool: Pool): Promise<SettingsView> {
   const ak = await getSetting(pool, "anthropic_api_key");
   const mk = await getSetting(pool, "mailchimp_api_key");
   const server = await getSetting(pool, "mailchimp_server");
+  const siteUrl = await getSetting(pool, "site_api_url");
   const mcToken = await getSetting(pool, "metricool_token");
   const mcUser = await getSetting(pool, "metricool_user_id");
   const r2Key = await getSetting(pool, "r2_access_key_id");
@@ -84,6 +88,8 @@ export async function getSettingsView(pool: Pool): Promise<SettingsView> {
     hasAnthropicKey: ak.length > 0,
     mailchimpServer: server,
     hasMailchimp: !!(mk && server),
+    siteApiUrl: siteUrl,
+    hasSiteApi: !!(siteUrl && (await getSetting(pool, "site_api_key"))),
     hasMetricool: !!(mcToken && mcUser),
     metricoolUserId: mcUser,
     metricoolBlogId: await getSetting(pool, "metricool_blog_id"),

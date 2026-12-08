@@ -28,7 +28,7 @@ const save = (headers: Record<string, string>, payload: object) => app.inject({ 
 const SECRETS = {
   anthropicKey: "sk-ant-api03-SECRETSECRET", mailchimpKey: "mailchimpSECRET-us21", metricoolToken: "metricoolSECRET",
   r2AccessKeyId: "r2idSECRET", r2SecretAccessKey: "r2SECRET", buzzsproutToken: "buzzSECRET",
-  youtubeClientSecret: "ytSECRET", resendKey: "re_SECRET", breezeKey: "breezeSECRET",
+  youtubeClientSecret: "ytSECRET", resendKey: "re_SECRET", breezeKey: "breezeSECRET", siteApiKey: "siteSECRETSECRETSECRET",
 };
 
 test("every key and token is a technical field", () => {
@@ -40,7 +40,7 @@ test("staff cannot save a key, a token or a connection, and nothing is written",
     ...SECRETS, mailchimpServer: "us21", metricoolUserId: "1", metricoolBlogId: "2", r2AccountId: "acct", r2Bucket: "b",
     r2PublicBaseUrl: "https://media.example.org", buzzsproutPodcastId: "9", buzzsproutPodcastName: "Pod",
     youtubeClientId: "id.apps.googleusercontent.com", mailFrom: "a@x.org", publicBaseUrl: "https://social.example.org",
-    breezeSubdomain: "grmc",
+    breezeSubdomain: "grmc", siteApiUrl: "https://api.example.org",
   };
   assert.deepEqual(Object.keys(technical).sort(), Object.keys(TECHNICAL_FIELDS).sort(), "this test covers every technical field");
   for (const [field, value] of Object.entries(technical)) {
@@ -125,4 +125,27 @@ test("connecting or disconnecting YouTube is a hub administrator's", async () =>
     await yt.close();
     await appPool.end();
   }
+});
+
+test("the website's address and key are technical, and the address is tidied", async () => {
+  assert.equal((await save(admin, { siteApiUrl: " api.example.org/ ", siteApiKey: " siteSECRETSECRETSECRET " })).json().ok, true);
+  assert.equal(await getSetting(pool, "site_api_url"), "https://api.example.org");
+  assert.equal(await getSetting(pool, "site_api_key"), "siteSECRETSECRETSECRET");
+  // The page sends the address back as it was shown: not a change, even with a slash added.
+  assert.equal(await changesTechnicalSetup(pool, { siteApiUrl: "https://api.example.org/", houseVoice: "Be brief." }), false);
+  assert.equal((await save(staff, { siteApiUrl: "https://api.example.org/", houseVoice: "Be brief." })).statusCode, 200);
+  assert.equal((await save(staff, { siteApiUrl: "https://elsewhere.example.org" })).statusCode, 403);
+  assert.equal((await save(staff, { siteApiKey: "another-key-another-key" })).statusCode, 403);
+  assert.equal(await getSetting(pool, "site_api_url"), "https://api.example.org");
+  const view = (await app.inject({ method: "GET", url: "/api/settings", headers: staff })).json();
+  assert.equal(view.siteApiUrl, "https://api.example.org");
+  assert.equal(view.hasSiteApi, true);
+  assert.ok(!JSON.stringify(view).includes("siteSECRET"), "the view never carries the website key");
+});
+
+test("an address that isn't one is refused, and nothing is saved", async () => {
+  const r = await save(admin, { siteApiUrl: "ftp://api.example.org", houseVoice: "Changed." });
+  assert.deepEqual(r.json(), { ok: false, error: "That isn't a web address." });
+  assert.equal(await getSetting(pool, "site_api_url"), "");
+  assert.equal(await getSetting(pool, "house_voice"), "");
 });

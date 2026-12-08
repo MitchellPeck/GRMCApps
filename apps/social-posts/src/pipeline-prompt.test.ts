@@ -69,3 +69,13 @@ test("one caption for every platform keeps the instructions' link — no 'link i
   assert.doesNotMatch(p.user, /links aren't clickable|link in bio/i, "the same text also goes to Facebook, where the link works");
   assert.ok(p.user.trimEnd().endsWith(GRACE_NOTES_PROFILE.instructions!), "the instructions are the last word");
 });
+
+test("a website issue is presented like a newsletter", () => {
+  const p = buildDraftPrompt({ ...base, instructions: GRACE_NOTES_PROFILE.instructions!, source: {
+    kind: "gracenotes", id: "i1", title: "Grace Notes - December 9, 2026", url: "https://site.example.org/grace-notes", date: "2026-12-09",
+    dateLine: "Issue Dec 9, 2026 · draft", content: "COMING UP\n\nThe harvest supper.", isDraft: true,
+  } });
+  assert.ok(p.user.includes("SOURCE: Grace Notes - December 9, 2026 (this issue has not been sent yet; don't describe it as already out)"));
+  assert.ok(p.user.includes("SOURCE URL: https://site.example.org/grace-notes"));
+  assert.ok(p.user.includes("The harvest supper."));
+});

@@ -9,6 +9,7 @@ import { syncMetricool } from "../pipeline/metricool-sync";
 import { listDraftHistory } from "../pipeline/history";
 import { planFromEpisode, proposeSeriesPlan, saveSeriesPlan } from "../pipeline/planning";
 import { listCampaigns } from "../mailchimp";
+import { listSiteIssues } from "../site-issues";
 import { getEpisode, listEpisodes } from "../buzzsprout";
 import { startEpisodeTranscript } from "../pipeline/episode-audio";
 import { getApprovedImageBytes } from "../approvals-client";
@@ -230,6 +231,9 @@ export async function pipelineRoutes(app: FastifyInstance, opts: PipelineRouteOp
     if (!subject) return { ok: false, error: "Say which campaigns: text their subject contains." };
     return { ok: true, campaigns: await listCampaigns(pool, subject) };
   }));
+
+  // Grace Notes issues on the church website, newest first, to pick another from.
+  app.get("/api/pipeline/sources/issues", async () => guard(async () => ({ ok: true, issues: await listSiteIssues(pool) })));
 
   app.get("/api/pipeline/sources/episodes", async () => guard(async () => ({ ok: true, episodes: await listEpisodes(pool) })));
 

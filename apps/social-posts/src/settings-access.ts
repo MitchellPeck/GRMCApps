@@ -10,6 +10,7 @@
 import { Pool } from "pg";
 import { cleanSubdomain } from "./breeze";
 import { getSetting } from "./settings";
+import { cleanApiUrl } from "./site-issues";
 
 type Kind = "secret" | "setup";
 
@@ -24,6 +25,7 @@ export const TECHNICAL_FIELDS: Record<string, [string, Kind]> = {
   youtubeClientSecret: ["youtube_client_secret", "secret"],
   resendKey: ["resend_api_key", "secret"],
   breezeKey: ["breeze_api_key", "secret"],
+  siteApiKey: ["site_api_key", "secret"],
   mailchimpServer: ["mailchimp_server", "setup"],
   metricoolUserId: ["metricool_user_id", "setup"],
   metricoolBlogId: ["metricool_blog_id", "setup"],
@@ -36,6 +38,7 @@ export const TECHNICAL_FIELDS: Record<string, [string, Kind]> = {
   mailFrom: ["mail_from", "setup"],
   publicBaseUrl: ["public_base_url", "setup"],
   breezeSubdomain: ["breeze_subdomain", "setup"],
+  siteApiUrl: ["site_api_url", "setup"],
 };
 
 export const TECHNICAL_ONLY_ERROR =
@@ -45,6 +48,7 @@ export const TECHNICAL_ONLY_ERROR =
 function normalized(field: string, raw: string): string {
   if (field === "publicBaseUrl") return raw.replace(/\/+$/, "");
   if (field === "breezeSubdomain") return cleanSubdomain(raw) ?? raw;
+  if (field === "siteApiUrl") { try { return cleanApiUrl(raw); } catch { return raw; } }
   return raw;
 }
 

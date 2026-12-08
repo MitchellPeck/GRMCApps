@@ -5,7 +5,7 @@ import { formatMonthDayYear } from "../dates";
 import { PLATFORMS } from "./config";
 
 export interface SourceContent {
-  kind: "mailchimp" | "buzzsprout" | "manual" | "sermon" | "youtube";
+  kind: "mailchimp" | "gracenotes" | "buzzsprout" | "manual" | "sermon" | "youtube";
   id: string; title: string; url: string; date: string; dateLine: string; content: string;
   isDraft?: boolean; notYetPublic?: boolean; durationLabel?: string;
   /** A podcast episode's transcript, once its audio has been transcribed. */
