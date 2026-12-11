@@ -105,6 +105,7 @@ test("the same failure over and over stops the copy", { skip: !url }, async () =
 
 test("routes: copy one, copy everyone, Sync now carries changed photos", { skip: !url }, async () => {
   const app = Fastify();
+  app.addHook("onRequest", async (req) => { req.headers["x-auth-roles"] ??= "admin"; }); // these tests act as a hub administrator unless they say otherwise
   await app.register(peopleRoutes, { db: pool, ...deps() });
   const idle = async () => { for (let i = 0; i < 200 && (await app.inject({ url: "/api/people/photos" })).json().progress?.running; i++) await new Promise((r) => setTimeout(r, 10)); };
   const post = (u: string, payload?: any) => app.inject({ method: "POST", url: u, payload });

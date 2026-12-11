@@ -133,6 +133,7 @@ test("pausing stops the update between people", { skip: !url }, async () => {
 test("routes: view, save, update, progress", { skip: !url }, async () => {
   await runPeople(pool, deps());
   const app = Fastify();
+  app.addHook("onRequest", async (req) => { req.headers["x-auth-roles"] ??= "admin"; }); // these tests act as a hub administrator unless they say otherwise
   await app.register(peopleRoutes, { db: pool, ...deps() });
   assert.equal((await app.inject({ url: "/api/people/membership" })).json().options.length >= 7, true);
   assert.equal((await app.inject({ method: "PUT", url: "/api/people/membership", payload: [{ breezeValue: 3 }] })).statusCode, 400);

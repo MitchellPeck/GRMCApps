@@ -2,6 +2,7 @@ import { FastifyInstance } from "fastify";
 import { Pool } from "pg";
 import type { FetchFn } from "../types";
 import { getSetting, loadConfig, setSetting } from "../settings";
+import { ADMIN_ONLY_ERROR, getIdentity, requireHubAdmin } from "../identity";
 import { peopleStatus } from "../people/people-status";
 import { runPeople, approveHeld, discardHeld, approveRun, resolveReview } from "../people/run-people";
 import { listProfileFields } from "../people/breeze-people";
@@ -22,6 +23,10 @@ export async function peopleRoutes(app: FastifyInstance, opts: PeopleRouteOpts):
   const deps = { fetchFn: opts.fetchFn, sleep: opts.sleep };
   const bad = (reply: any, error: string) => reply.code(400).send({ ok: false, error });
   const refuse = (reply: any, error: string) => reply.code(409).send({ ok: false, error });
+  // What changes many Planning Center records at once, or decides what a sync writes, is a hub
+  // administrator's. One person at a time (Needs a look, one held change, one photo), Sync now and
+  // Pause stay open to everyone with the app: Pause is the stop button.
+  const admin = { preHandler: requireHubAdmin };
 
   app.get("/api/people/status", async () => peopleStatus(db));
 
@@ -31,7 +36,7 @@ export async function peopleRoutes(app: FastifyInstance, opts: PeopleRouteOpts):
     return !r.ok && /already running/.test(r.error) ? refuse(reply, r.error) : r;
   });
 
-  app.post("/api/people/start", async (_req, reply) => {
+  app.post("/api/people/start", admin, async (_req, reply) => {
     const read = (await db.query("SELECT 1 FROM people_runs WHERE ok AND read_count IS NOT NULL LIMIT 1")).rows[0];
     if (!read) return refuse(reply, "Press Sync now first, and check Needs a look");
     const open = (await db.query("SELECT 1 FROM person_review WHERE decided IS NULL LIMIT 1")).rows[0];
@@ -54,7 +59,7 @@ export async function peopleRoutes(app: FastifyInstance, opts: PeopleRouteOpts):
     return r.ok ? r : refuse(reply, r.error ?? "Couldn't do that");
   });
 
-  app.post("/api/people/held/approve-run", async (_req, reply) => {
+  app.post("/api/people/held/approve-run", admin, async (_req, reply) => {
     const r = await approveRun(db);
     return r.ok ? r : refuse(reply, r.error ?? "Couldn't do that");
   });
@@ -90,7 +95,7 @@ export async function peopleRoutes(app: FastifyInstance, opts: PeopleRouteOpts):
     };
   });
 
-  app.put("/api/people/fields", async (req, reply) => {
+  app.put("/api/people/fields", admin, async (req, reply) => {
     const rows = req.body;
     if (!Array.isArray(rows) || !rows.every((r: any) => r && str(r.breezeFieldId) && r.breezeFieldId && str(r.breezeName) && str(r.target) && validTarget(r.target)))
       return bad(reply, "Each field needs breezeFieldId, breezeName and a known target");
@@ -117,7 +122,7 @@ export async function peopleRoutes(app: FastifyInstance, opts: PeopleRouteOpts):
     return { options: field.options, choices, map };
   });
 
-  app.put("/api/people/values/:id", async (req, reply) => {
+  app.put("/api/people/values/:id", admin, async (req, reply) => {
     const rows = req.body;
     if (!Array.isArray(rows) || !rows.every((r: any) => r && str(r.breezeValue) && str(r.pcoValue)))
       return bad(reply, "Each value needs breezeValue and pcoValue");
@@ -131,7 +136,7 @@ export async function peopleRoutes(app: FastifyInstance, opts: PeopleRouteOpts):
   app.get("/api/people/membership", async (_req, reply) => {
     try { return await membershipView(db, deps); } catch (e) { return refuse(reply, (e as Error).message); }
   });
-  app.put("/api/people/membership", async (req, reply) => {
+  app.put("/api/people/membership", admin, async (req, reply) => {
     const rows = req.body;
     if (!Array.isArray(rows) || !rows.every((r: any) => r && str(r.breezeValue) && r.breezeValue && str(r.pcoValue)))
       return bad(reply, "Each status needs breezeValue and pcoValue");
@@ -139,7 +144,7 @@ export async function peopleRoutes(app: FastifyInstance, opts: PeopleRouteOpts):
   });
   // Update everyone: membership, birthdate or child.
   app.get("/api/people/update", async () => updateProgress());
-  app.post("/api/people/update/:kind", async (req, reply) => {
+  app.post("/api/people/update/:kind", admin, async (req, reply) => {
     const kind = KINDS.find((k) => k === (req.params as any).kind);
     if (!kind) return bad(reply, "Unknown update");
     const r = await startUpdate(db, kind, deps);
@@ -151,7 +156,7 @@ export async function peopleRoutes(app: FastifyInstance, opts: PeopleRouteOpts):
   app.get("/api/people/groups", async (_req, reply) => {
     try { return await groupsView(db, deps); } catch (e) { return refuse(reply, (e as Error).message); }
   });
-  app.put("/api/people/groups", async (req, reply) => {
+  app.put("/api/people/groups", admin, async (req, reply) => {
     if (!validGroups(req.body)) return bad(reply, "Each rule needs a field, a value and child or adult");
     await saveGroups(db, req.body);
     return { ok: true };
@@ -161,7 +166,7 @@ export async function peopleRoutes(app: FastifyInstance, opts: PeopleRouteOpts):
     try { return await duplicatesView(db, deps); } catch (e) { return refuse(reply, (e as Error).message); }
   });
   app.get("/api/people/households/merge", async () => ({ progress: mergeProgress() }));
-  app.post("/api/people/households/merge", async (req, reply) => {
+  app.post("/api/people/households/merge", admin, async (req, reply) => {
     const pairs = (req.body as any)?.pairs;
     if (!validPairs(pairs)) return bad(reply, "Press Find duplicates again");
     const r = await startMerge(db, pairs, deps);
@@ -178,6 +183,7 @@ export async function peopleRoutes(app: FastifyInstance, opts: PeopleRouteOpts):
   app.post("/api/people/photos/copy", async (req, reply) => {
     const b = (req.body ?? {}) as Record<string, unknown>;
     if (b.everyone !== true && !(str(b.one) && b.one)) return bad(reply, "Choose a person, or everyone");
+    if (b.everyone === true && !getIdentity(req).isAdmin) return reply.code(403).send({ ok: false, error: ADMIN_ONLY_ERROR });
     const r = await startPhotos(db, b.everyone === true ? { everyone: true } : { one: b.one as string }, deps);
     return r.ok ? { ok: true } : refuse(reply, r.error ?? "Couldn't do that");
   });
@@ -185,7 +191,7 @@ export async function peopleRoutes(app: FastifyInstance, opts: PeopleRouteOpts):
   app.get("/api/people/skip-statuses", async () => {
     try { const v = JSON.parse((await getSetting(db, "people_skip_statuses")) || "[]"); return Array.isArray(v) ? v : []; } catch { return []; }
   });
-  app.put("/api/people/skip-statuses", async (req, reply) => {
+  app.put("/api/people/skip-statuses", admin, async (req, reply) => {
     const v = req.body;
     if (!Array.isArray(v) || !v.every((x) => str(x))) return bad(reply, "Send a list of Breeze status values");
     await setSetting(db, "people_skip_statuses", JSON.stringify(v));

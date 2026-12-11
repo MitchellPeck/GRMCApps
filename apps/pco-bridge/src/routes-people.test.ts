@@ -18,6 +18,7 @@ before(async () => {
   if (!url) return;
   await resetDb(pool);
   app = Fastify();
+  app.addHook("onRequest", async (req) => { req.headers["x-auth-roles"] ??= "admin"; }); // these tests act as a hub administrator unless they say otherwise
   await app.register(peopleRoutes, { db: pool, fetchFn, sleep: async () => {} });
   await app.ready();
 });
@@ -115,4 +116,41 @@ test("start refuses before a completed read", { skip: !url }, async () => {
   const r = await post("/api/people/start");
   assert.equal(r.statusCode, 409);
   assert.match(r.json().error, /Sync now first/);
+});
+
+test("what changes many records, or decides what a sync writes, is a hub administrator's", { skip: !url }, async () => {
+  const staff = { "x-auth-email": "staff@x.org", "x-auth-roles": "user" };
+  await post("/api/people/sync");
+  const fieldMap = async () => JSON.stringify((await pool.query("SELECT * FROM field_map ORDER BY breeze_field_id")).rows);
+  const before = await fieldMap();
+  const refused: Array<[string, string, unknown]> = [
+    ["POST", "/api/people/start", {}],
+    ["POST", "/api/people/held/approve-run", {}],
+    ["POST", "/api/people/update/membership", {}],
+    ["POST", "/api/people/households/merge", { pairs: [{ keep: "1", dup: "2" }] }],
+    ["POST", "/api/people/photos/copy", { everyone: true }],
+    ["PUT", "/api/people/fields", [{ breezeFieldId: "2025072037", breezeName: "Notes", target: "attr:nickname" }]],
+    ["PUT", "/api/people/values/1203833601", [{ breezeValue: "Member", pcoValue: "Member" }]],
+    ["PUT", "/api/people/membership", [{ breezeValue: "Child", pcoValue: "Child" }]],
+    ["PUT", "/api/people/groups", []],
+    ["PUT", "/api/people/skip-statuses", ["Add to Newsletter"]],
+  ];
+  for (const [method, u, payload] of refused) {
+    const r = await app.inject({ method: method as "POST" | "PUT", url: u, payload: payload as object, headers: staff });
+    assert.equal(r.statusCode, 403, `${method} ${u}`);
+    assert.match(r.json().error, /hub administrator/);
+  }
+  assert.notEqual(await getSetting(pool, "people_syncing"), "on");
+  assert.equal(await fieldMap(), before);
+  assert.deepEqual((await app.inject({ method: "GET", url: "/api/people/skip-statuses", headers: staff })).json(), []);
+});
+
+test("staff still sync, pause, and decide one person at a time", { skip: !url }, async () => {
+  const staff = { "x-auth-email": "staff@x.org", "x-auth-roles": "user" };
+  const as = (u: string, payload?: object) => app.inject({ method: "POST", url: u, payload: payload ?? {}, headers: staff });
+  assert.equal((await as("/api/people/sync")).statusCode, 200);
+  assert.equal((await as("/api/people/pause")).statusCode, 200);
+  assert.notEqual((await as("/api/people/review/44", { skip: true })).statusCode, 403);
+  assert.notEqual((await as("/api/people/photos/copy", { one: "42" })).statusCode, 403);
+  assert.notEqual((await as("/api/people/held/1/discard")).statusCode, 403);
 });
