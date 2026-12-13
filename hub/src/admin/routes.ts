@@ -6,6 +6,26 @@ import { isValidEmail, normalizeEmail } from "../users/email";
 import { AdminCandidate, AdminChange, checkAdminChange } from "../users/admin-guard";
 import { decideAdminRequest } from "./guard";
 import { notifyStaffChanged } from "../sync/content-staff";
+import { MANAGED_SLUGS, pullConfigured } from "../sync/platform-accounts";
+
+// While the platform is the list (see sync/platform-accounts.ts) people, the
+// Administrator tick and the managed apps' ticks are set in Team: the next
+// pull would undo a change made here, so it is refused instead.
+export const MANAGED_IN_TEAM = "People and their apps are managed in Team now.";
+
+async function teamUrl(): Promise<string | null> {
+  const r = await pool.query<{ url: string | null }>(`SELECT url FROM apps WHERE slug = 'content'`);
+  const url = r.rows[0]?.url;
+  return url ? `${url.replace(/\/+$/, "")}/team` : null;
+}
+
+async function appIsManaged(appId: string): Promise<boolean> {
+  const r = await pool.query(`SELECT 1 FROM apps WHERE id::text = $1 AND slug = ANY($2::text[])`, [
+    appId,
+    MANAGED_SLUGS,
+  ]);
+  return r.rows.length > 0;
+}
 
 export interface AdminUserRow {
   id: string;
@@ -73,13 +93,17 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
     });
   });
 
-  app.get("/admin/users", async (_req, reply) =>
-    reply.view("admin-users.ejs", {
+  app.get("/admin/users", async (_req, reply) => {
+    const managed = pullConfigured();
+    return reply.view("admin-users.ejs", {
       users: await listUsers(),
       apps: await listEnabledApps(),
       hubHost: new URL(config.publicUrl).host,
-    })
-  );
+      managed,
+      managedSlugs: managed ? MANAGED_SLUGS : [],
+      teamUrl: managed ? await teamUrl() : null,
+    });
+  });
 
   app.get("/api/admin/users", async () => ({
     ok: true,
@@ -88,6 +112,7 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
   }));
 
   app.post("/api/admin/users", async (req, reply) => {
+    if (pullConfigured()) return reply.code(409).send({ ok: false, error: MANAGED_IN_TEAM });
     const body = (req.body ?? {}) as { email?: string; name?: string };
     const raw = String(body.email ?? "");
     if (!isValidEmail(raw)) {
@@ -112,6 +137,7 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
   app.patch("/api/admin/users/:id", async (req, reply) => {
     const { id } = req.params as { id: string };
     const body = (req.body ?? {}) as { is_admin?: boolean; active?: boolean; name?: string };
+    if (pullConfigured()) return reply.code(409).send({ ok: false, error: MANAGED_IN_TEAM });
 
     // `undefined` means "not being changed" — only an explicit false can strip
     // an administrator, so only that needs the guard.
@@ -145,6 +171,7 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
 
   app.delete("/api/admin/users/:id", async (req, reply) => {
     const { id } = req.params as { id: string };
+    if (pullConfigured()) return reply.code(409).send({ ok: false, error: MANAGED_IN_TEAM });
     const error = await guard({ type: "delete", userId: id });
     if (error) return reply.code(409).send({ ok: false, error });
 
@@ -157,6 +184,9 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
 
   app.put("/api/admin/users/:id/apps/:appId", async (req, reply) => {
     const { id, appId } = req.params as { id: string; appId: string };
+    if (pullConfigured() && (await appIsManaged(appId))) {
+      return reply.code(409).send({ ok: false, error: MANAGED_IN_TEAM });
+    }
     try {
       await pool.query(
         `INSERT INTO user_app_access (user_id, app_id, granted_by)
@@ -171,8 +201,11 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
     return { ok: true };
   });
 
-  app.delete("/api/admin/users/:id/apps/:appId", async (req) => {
+  app.delete("/api/admin/users/:id/apps/:appId", async (req, reply) => {
     const { id, appId } = req.params as { id: string; appId: string };
+    if (pullConfigured() && (await appIsManaged(appId))) {
+      return reply.code(409).send({ ok: false, error: MANAGED_IN_TEAM });
+    }
     await pool.query(`DELETE FROM user_app_access WHERE user_id = $1 AND app_id = $2`, [id, appId]);
     notifyStaffChanged();
     return { ok: true };

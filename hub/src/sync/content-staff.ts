@@ -1,4 +1,5 @@
 import { createHmac } from "node:crypto";
+import { pullConfigured } from "./platform-accounts";
 
 // Pushes the list of people granted the `content` app to the GRMC Online api
 // (POST /hub/staff), which uses it to decide who may sign in to the content
@@ -84,6 +85,8 @@ export interface SyncLog {
 export interface SyncDeps {
   url: string | undefined;
   secret: string | undefined;
+  // The hub is pulling its people from the platform: nothing is pushed.
+  pulling?: boolean;
   loadRows: () => Promise<StaffSource>;
   fetchFn: typeof fetch;
   now: () => number; // ms
@@ -109,6 +112,7 @@ function defaultDeps(): SyncDeps {
   return {
     url: process.env.CONTENT_SYNC_URL?.trim() || undefined,
     secret: process.env.HUB_SYNC_SECRET || undefined,
+    pulling: pullConfigured(),
     loadRows: defaultRows,
     fetchFn: fetch,
     now: Date.now,
@@ -122,6 +126,15 @@ function defaultDeps(): SyncDeps {
 let skippedLogged = false;
 
 async function pushOnce(deps: SyncDeps): Promise<void> {
+  // While the hub reads its people from the platform, its list is only a copy
+  // of the platform's: pushing it back could only ever take people away there.
+  if (deps.pulling) {
+    if (!skippedLogged) {
+      skippedLogged = true;
+      deps.log.info("skipped: the platform is the list (PLATFORM_ACCOUNTS_URL is set)");
+    }
+    return;
+  }
   if (!deps.url || !deps.secret) {
     if (!skippedLogged) {
       skippedLogged = true;

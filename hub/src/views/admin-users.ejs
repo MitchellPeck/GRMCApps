@@ -35,11 +35,17 @@
       <div class="hero">
         <div class="kicker">Access</div>
         <h1>Users</h1>
-        <p>Only people listed here can sign in. Tick an app to grant access.</p>
+        <% if (managed) { %>
+          <p>People, administrators and most apps are set in Team on the church's platform. This page shows the hub's copy, brought up to date every minute.
+            <% if (teamUrl) { %><a href="<%= teamUrl %>">Open Team</a><% } %></p>
+        <% } else { %>
+          <p>Only people listed here can sign in. Tick an app to grant access.</p>
+        <% } %>
       </div>
 
       <div id="msg"></div>
 
+      <% if (!managed) { %>
       <div class="card" style="padding:18px 20px;margin-bottom:18px">
         <h3 style="font-size:15px;margin:0 0 12px">Add a user</h3>
         <form id="add-form" style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end">
@@ -57,6 +63,7 @@
           No email is sent. The account works the next time that person signs in with Google.
         </p>
       </div>
+      <% } %>
 
       <div class="card uwrap" style="padding:6px 10px 2px">
         <table class="umatrix">
@@ -92,19 +99,22 @@
                   <% } %>
                 </td>
                 <td class="c">
-                  <input type="checkbox" data-field="is_admin" <%= u.is_admin ? "checked" : "" %> />
+                  <input type="checkbox" data-field="is_admin" <%= u.is_admin ? "checked" : "" %> <%= managed ? "disabled" : "" %> />
                 </td>
                 <td class="c">
-                  <input type="checkbox" data-field="active" <%= u.active ? "checked" : "" %> />
+                  <input type="checkbox" data-field="active" <%= u.active ? "checked" : "" %> <%= managed ? "disabled" : "" %> />
                 </td>
                 <% apps.forEach(function (a) { %>
                   <td class="c">
                     <input type="checkbox" data-app="<%= a.id %>"
-                           <%= u.app_ids.indexOf(a.id) !== -1 ? "checked" : "" %> />
+                           <%= u.app_ids.indexOf(a.id) !== -1 ? "checked" : "" %>
+                           <%= managedSlugs.indexOf(a.slug) !== -1 ? "disabled" : "" %> />
                   </td>
                 <% }); %>
                 <td class="c">
-                  <button class="urow-del" data-del="1" title="Delete user">&#128465;</button>
+                  <% if (!managed) { %>
+                    <button class="urow-del" data-del="1" title="Delete user">&#128465;</button>
+                  <% } %>
                 </td>
               </tr>
             <% }); %>
@@ -194,7 +204,8 @@
           }
         });
 
-        document.getElementById("add-form").addEventListener("submit", async function (ev) {
+        var addForm = document.getElementById("add-form");
+        if (addForm) addForm.addEventListener("submit", async function (ev) {
           ev.preventDefault();
           var form = ev.target;
           try {

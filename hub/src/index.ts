@@ -13,6 +13,7 @@ import { appRoutes } from "./apps/routes";
 import { adminRoutes } from "./admin/routes";
 import { ensureUserSchema } from "./users/provision";
 import { startContentStaffSync } from "./sync/content-staff";
+import { startPlatformAccountsPull } from "./sync/platform-accounts";
 
 declare module "fastify" {
   interface Session {
@@ -78,6 +79,8 @@ ensureUserSchema(pool, {
     prune.unref();
     // Push the content-admin staff list now and hourly (no-op when unconfigured).
     startContentStaffSync();
+    // Read who may open what from the platform, now and every minute (off when unconfigured).
+    startPlatformAccountsPull();
   })
   .catch((err) => {
     app.log.error(err);
