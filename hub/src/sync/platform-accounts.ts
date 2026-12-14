@@ -179,8 +179,8 @@ export interface PullDeps {
 
 export type PullResult = "off" | "applied" | "unchanged";
 
-// Whether the platform is the list. Read by the Users screen (read-only then)
-// and by the content-staff push (which stops: the hub's list is now a copy).
+// Whether the platform is the list. Read by the Users screen, which is read-only then
+// (the hub's list is a copy of the platform's).
 export function pullConfigured(env: NodeJS.ProcessEnv = process.env): boolean {
   return Boolean(env.PLATFORM_ACCOUNTS_URL?.trim() && env.PLATFORM_ACCOUNTS_TOKEN?.trim());
 }

@@ -3,7 +3,6 @@ import type { AuthorizationParameters } from "openid-client";
 import { getOidcClient, generators } from "./oidc";
 import { config } from "../config";
 import { isForwardAuthProtected, subdomainFromHost } from "../apps/host";
-import { notifyStaffChanged } from "../sync/content-staff";
 import { decideAccess, roleHeader } from "../users/access-decision";
 import { identityHeaders } from "./identity-signature";
 import { decideLogin } from "../users/login-decision";
@@ -104,7 +103,6 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
 
     if (decision.kind === "bind") {
       await bindGoogleIdentity(decision.userId, claims.sub, claims.email, name);
-      notifyStaffChanged();
     } else {
       await touchLogin(decision.userId, claims.email, name);
     }

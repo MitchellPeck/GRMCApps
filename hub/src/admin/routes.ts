@@ -5,7 +5,6 @@ import { getUser, listEnabledApps } from "../apps/registry";
 import { isValidEmail, normalizeEmail } from "../users/email";
 import { AdminCandidate, AdminChange, checkAdminChange } from "../users/admin-guard";
 import { decideAdminRequest } from "./guard";
-import { notifyStaffChanged } from "../sync/content-staff";
 import { MANAGED_SLUGS, pullConfigured } from "../sync/platform-accounts";
 
 // While the platform is the list (see sync/platform-accounts.ts) people, the
@@ -130,7 +129,6 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
       `INSERT INTO users (email, name, invited_by) VALUES ($1, $2, $3) RETURNING id`,
       [email, name, req.session.userId]
     );
-    notifyStaffChanged();
     return { ok: true, id: created.rows[0].id };
   });
 
@@ -165,7 +163,6 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
       ]
     );
     if (!r.rows[0]) return reply.code(404).send({ ok: false, error: "User not found." });
-    notifyStaffChanged();
     return { ok: true };
   });
 
@@ -178,7 +175,6 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
     // user_app_access cascades on this delete.
     const r = await pool.query(`DELETE FROM users WHERE id = $1 RETURNING id`, [id]);
     if (!r.rows[0]) return reply.code(404).send({ ok: false, error: "User not found." });
-    notifyStaffChanged();
     return { ok: true };
   });
 
@@ -197,7 +193,6 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
       req.log.warn({ err, id, appId }, "grant failed");
       return reply.code(400).send({ ok: false, error: "Unknown user or app." });
     }
-    notifyStaffChanged();
     return { ok: true };
   });
 
@@ -207,7 +202,6 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
       return reply.code(409).send({ ok: false, error: MANAGED_IN_TEAM });
     }
     await pool.query(`DELETE FROM user_app_access WHERE user_id = $1 AND app_id = $2`, [id, appId]);
-    notifyStaffChanged();
     return { ok: true };
   });
 }
