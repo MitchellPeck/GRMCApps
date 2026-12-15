@@ -931,6 +931,30 @@ class ChoosingTheCard(unittest.TestCase):
         self.assertIn("--choose-device", str(caught.exception))
         self.assertIn(self.B["id"], str(caught.exception))
 
+    # The cards as the church Mac has them: labelled in Desktop Video Setup.
+    LABELLED = [{"id": "112:6925c4f0:00000000", "name": "Narthex TV"},
+                {"id": "112:77a995a0:00000000", "name": "ConfMon"}]
+
+    def test_a_device_name_no_card_has_any_more_goes_to_the_remembered_card(self):
+        self.assertEqual(
+            playout.pick_device("UltraStudio Express Monitor 3G", self.LABELLED,
+                                self.LABELLED[0]),
+            self.LABELLED[0])
+
+    def test_a_name_no_card_has_and_nothing_remembered_says_how_to_choose(self):
+        with self.assertRaises(playout.DeviceError) as caught:
+            playout.pick_device(None, self.LABELLED, None)
+        self.assertIn("--choose-device", str(caught.exception))
+
+    def test_a_labelled_card_whose_id_moved_is_found_by_its_label(self):
+        moved = [{"id": "113:6925c4f0:00000000", "name": "Narthex TV"}, self.LABELLED[1]]
+        self.assertEqual(playout.pick_device(None, moved, self.LABELLED[0]), moved[0])
+
+    def test_a_driver_numbered_name_is_never_followed_to_another_id(self):
+        swapped = [{"id": "99:0:0", "name": self.B["name"]}]
+        with self.assertRaises(playout.DeviceError):
+            playout.pick_device(None, swapped, self.B)
+
     def test_with_nothing_remembered_two_cards_are_still_refused(self):
         with self.assertRaises(playout.DeviceError) as caught:
             playout.pick_device(None, self.cards, None)

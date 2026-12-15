@@ -623,7 +623,9 @@ def resolve_device(requested, cards):
             "on that card for 30 seconds.)")
     raise DeviceError(
         f"No card called \"{requested}\". These are attached:\n"
-        f"{describe_cards(cards)}")
+        f"{describe_cards(cards)}\n"
+        "Run playout.py --choose-device once to pick the one wired to the "
+        "narthex TV; it is remembered.")
 
 
 DEFAULT_DEVICE = "UltraStudio Express Monitor 3G"
@@ -656,34 +658,40 @@ def pick_device(requested, cards, remembered):
     The card to open, from --device (may be None), what is attached, and the
     remembered choice (may be None).
 
-    An ID on the command line always wins. Otherwise the remembered card is
-    used whenever --device does not contradict it -- so a LaunchAgent that
-    still passes the bare model name, which two cards now answer to, starts
-    working again after one --choose-device and no edit. A remembered card
-    that is no longer attached is refused, never swapped for whatever else is
-    plugged in: the other box may be feeding something that matters.
+    A --device that means exactly one attached card always wins. Anything
+    else -- no --device, a model name two cards share, or a name no card has
+    any more because the cards were given their own labels in Desktop Video
+    Setup -- goes to the remembered card, so a LaunchAgent written before the
+    second unit arrived starts working again after one --choose-device and no
+    edit. A remembered card that is no longer attached is refused, never
+    swapped for whatever else is plugged in: the other box may be feeding
+    something that matters.
     """
     if cards is None:
         return resolve_device(requested or (remembered or {}).get("id")
                               or DEFAULT_DEVICE, None)
     if requested:
-        for card in cards:
-            if card["id"] == requested:
-                return card
+        try:
+            return resolve_device(requested, cards)
+        except DeviceError:
+            if not remembered:
+                raise
     if remembered:
-        mine = next((c for c in cards if c["id"] == remembered["id"]), None)
-        if mine:
-            if not requested or mine["name"] == requested or re.fullmatch(
-                    re.escape(requested) + r" \(\d+\)", mine["name"]):
-                return mine
-        elif not requested:
-            attached = describe_cards(cards) if cards else "    (none)"
-            raise DeviceError(
-                f"The card chosen for this screen, {remembered['name']} "
-                f"({remembered['id']}), is not attached. These are:\n{attached}\n"
-                "Check its cable. If it was moved to another port, run "
-                "playout.py --choose-device again.")
-    return resolve_device(requested or DEFAULT_DEVICE, cards)
+        for card in cards:
+            if card["id"] == remembered["id"]:
+                return card
+        # The ID can move with the port. A label somebody typed does not, so
+        # it stands in -- but not the driver's own "(n)", which is plug order.
+        named = [c for c in cards if c["name"] == remembered["name"]]
+        if len(named) == 1 and not re.search(r" \(\d+\)$", remembered["name"]):
+            return named[0]
+        attached = describe_cards(cards) if cards else "    (none)"
+        raise DeviceError(
+            f"The card chosen for this screen, {remembered['name']} "
+            f"({remembered['id']}), is not attached. These are:\n{attached}\n"
+            "Check its cable. If it was moved to another port, run "
+            "playout.py --choose-device again.")
+    return resolve_device(DEFAULT_DEVICE, cards)
 
 
 def identify_command(ffmpeg, device, width, height, fps, seconds,

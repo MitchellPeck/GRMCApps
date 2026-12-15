@@ -87,7 +87,9 @@ card's ID is saved in
 `~/Library/Application Support/GRMC/narthex-tv/device.json`. From then on
 `playout.py` opens that card with no `--device` at all -- and a LaunchAgent
 that still passes the bare model name keeps working, because the remembered
-card settles which of the two it means. (The unload is only needed when the
+card is used whenever `--device` does not mean exactly one attached card
+(two share the name, or none has it since they were labelled in Desktop Video
+Setup). (The unload is only needed when the
 playout is actually holding a card; one that is failing every 15 seconds
 because it cannot tell the two apart is holding neither.)
 
@@ -96,8 +98,9 @@ because it cannot tell the two apart is holding neither.)
   `--identify '<ID>'` shows a pattern on one card for 30 seconds.
 - If the remembered card is not attached, the playout refuses to start rather
   than use the other one, and says so in `/tmp/narthex-playout.err.log` every
-  15 seconds. An ID that changed because the box was moved to another port is
-  fixed by running `--choose-device` again.
+  15 seconds. A card you labelled yourself in Desktop Video Setup ("Narthex
+  TV") is still found by that label if its ID changes; one with the driver's
+  own name needs `--choose-device` run again.
 - A name two cards answer to, with nothing remembered, is refused with both IDs
   in the message, rather than guessed.
 
