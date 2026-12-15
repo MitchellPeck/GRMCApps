@@ -947,8 +947,9 @@ class ChoosingTheCard(unittest.TestCase):
         started, said = [], []
 
         class Pattern:
-            def __init__(self, command):
+            def __init__(self, command, stdin=None):
                 self.command = command
+                self.stdin = stdin
                 self.stopped = False
                 started.append(self)
             def poll(self):
@@ -979,6 +980,8 @@ class ChoosingTheCard(unittest.TestCase):
         self.assertEqual([p.command[-1] for p in started], [self.A["id"], self.B["id"]])
         # Until answered, not for thirty seconds; and both cards are let go.
         self.assertNotIn("-t", started[0].command)
+        # A pattern that could read the terminal would swallow the answer.
+        self.assertTrue(all(p.stdin is subprocess.DEVNULL for p in started))
         self.assertTrue(all(p.stopped for p in started))
 
     def test_cancelling_changes_nothing_and_releases_the_cards(self):

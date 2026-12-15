@@ -1523,8 +1523,12 @@ def choose_device(args, ask=input, start=subprocess.Popen, settle=2.0, out=print
             label_file = os.path.join(cache, f"choose-{number}.txt")
             with open(label_file, "w", encoding="utf-8") as handle:
                 handle.write(f"THIS IS CARD {number}\n{card['name']}\n{card['id']}")
+        # Never the terminal's stdin. ffmpeg reads keys from it (q quits) and
+        # switches it to raw mode, so with a pattern running the answer typed
+        # at the prompt went to an ffmpeg instead and the prompt sat there.
         return start(identify_command(ffmpeg, card["id"], width, height, fps,
-                                      None, font, label_file, args.codec))
+                                      None, font, label_file, args.codec),
+                     stdin=subprocess.DEVNULL)
 
     busy = ("did not open: something is holding it. If the playout is "
             "running, stop it first (launchctl unload -w "
