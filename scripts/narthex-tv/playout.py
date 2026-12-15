@@ -1497,6 +1497,11 @@ def choose_device(args, ask=input, start=subprocess.Popen, settle=2.0, out=print
     if not cards:
         raise SystemExit("No Blackmagic output was found. Check the cable and "
                          "that Desktop Video is installed.")
+    if ask is input and sys.stdin.isatty():
+        # An ffmpeg killed while it held the terminal leaves it in raw mode,
+        # and the shell keeps it that way: Return then sends ^M, which input()
+        # does not take for the end of a line, so the prompt never answers.
+        subprocess.run(["stty", "sane"], check=False)
     try:
         width, height, fps = parse_mode(args.mode)
     except ValueError as exc:
