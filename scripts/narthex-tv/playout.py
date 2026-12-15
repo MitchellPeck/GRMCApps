@@ -40,6 +40,7 @@ second copy of that logic to drift.
     ./playout.py --url 'https://tv.grmc.app/player?t=<token>'
     ./playout.py --url 'http://127.0.0.1:3010/player?t=...' \
                  --device '<ID from --list-devices>' --mode 1920x1080@59.94
+    ./playout.py --choose-device        # pick the card once; it is remembered
     ./playout.py --list-devices
     ./playout.py --identify '<ID>'      # which TV is this card wired to?
 """
@@ -616,18 +617,87 @@ def resolve_device(requested, cards):
         raise DeviceError(
             f"{len(matches)} cards answer to \"{requested}\":\n"
             f"{describe_cards(matches)}\n"
-            "Pass --device with the ID of the one wired to the narthex TV. "
-            "To see which is which, stop the playout and run --identify <ID>: "
-            "that card shows a test pattern for 30 seconds.")
+            "Run playout.py --choose-device once: each card shows its number, "
+            "you say which is on the narthex TV, and it is remembered. (Or "
+            "pass --device with an ID; --identify <ID> shows a test pattern "
+            "on that card for 30 seconds.)")
     raise DeviceError(
         f"No card called \"{requested}\". These are attached:\n"
-        f"{describe_cards(cards)}")
+        f"{describe_cards(cards)}\n"
+        "Run playout.py --choose-device once to pick the one wired to the "
+        "narthex TV; it is remembered.")
+
+
+DEFAULT_DEVICE = "UltraStudio Express Monitor 3G"
+DEFAULT_DEVICE_FILE = "~/Library/Application Support/GRMC/narthex-tv/device.json"
+
+
+def load_choice(path):
+    """The card --choose-device remembered, as {"id", "name"}, or None."""
+    try:
+        with open(path, encoding="utf-8") as handle:
+            saved = json.load(handle)
+        if isinstance(saved, dict) and isinstance(saved.get("id"), str) and saved["id"]:
+            return {"id": saved["id"], "name": str(saved.get("name") or saved["id"])}
+    except (OSError, ValueError):
+        pass
+    return None
+
+
+def save_choice(path, card):
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    temporary = path + ".part"
+    with open(temporary, "w", encoding="utf-8") as handle:
+        json.dump({"id": card["id"], "name": card["name"]}, handle, indent=2)
+        handle.write("\n")
+    os.replace(temporary, path)
+
+
+def pick_device(requested, cards, remembered):
+    """
+    The card to open, from --device (may be None), what is attached, and the
+    remembered choice (may be None).
+
+    A --device that means exactly one attached card always wins. Anything
+    else -- no --device, a model name two cards share, or a name no card has
+    any more because the cards were given their own labels in Desktop Video
+    Setup -- goes to the remembered card, so a LaunchAgent written before the
+    second unit arrived starts working again after one --choose-device and no
+    edit. A remembered card that is no longer attached is refused, never
+    swapped for whatever else is plugged in: the other box may be feeding
+    something that matters.
+    """
+    if cards is None:
+        return resolve_device(requested or (remembered or {}).get("id")
+                              or DEFAULT_DEVICE, None)
+    if requested:
+        try:
+            return resolve_device(requested, cards)
+        except DeviceError:
+            if not remembered:
+                raise
+    if remembered:
+        for card in cards:
+            if card["id"] == remembered["id"]:
+                return card
+        # The ID can move with the port. A label somebody typed does not, so
+        # it stands in -- but not the driver's own "(n)", which is plug order.
+        named = [c for c in cards if c["name"] == remembered["name"]]
+        if len(named) == 1 and not re.search(r" \(\d+\)$", remembered["name"]):
+            return named[0]
+        attached = describe_cards(cards) if cards else "    (none)"
+        raise DeviceError(
+            f"The card chosen for this screen, {remembered['name']} "
+            f"({remembered['id']}), is not attached. These are:\n{attached}\n"
+            "Check its cable. If it was moved to another port, run "
+            "playout.py --choose-device again.")
+    return resolve_device(DEFAULT_DEVICE, cards)
 
 
 def identify_command(ffmpeg, device, width, height, fps, seconds,
                      font=None, label_file=None, codec="v210"):
     """
-    A moving test pattern on one card for `seconds`, then stop.
+    A moving test pattern on one card for `seconds` (None: until stopped).
 
     testsrc2 rather than bars because it has a running counter, so a frozen
     card cannot pass for a working one. The label goes in through a file, as
@@ -636,8 +706,9 @@ def identify_command(ffmpeg, device, width, height, fps, seconds,
     command = [
         ffmpeg, "-hide_banner", "-loglevel", "warning",
         "-f", "lavfi", "-i", f"testsrc2=size={width}x{height}:rate={rate_arg(fps)}",
-        "-t", str(seconds),
     ]
+    if seconds is not None:
+        command += ["-t", str(seconds)]
     if font and label_file:
         size = max(24, round(height * 0.06))
         command += ["-vf", (
@@ -714,6 +785,7 @@ class Playout:
         self.origin, self.token = split_player_url(args.url)
         self.width, self.height, self.fps = parse_mode(args.mode)
         self.device = args.device
+        self.device_file = os.path.expanduser(args.device_file)
         self.ffmpeg = which_ffmpeg(args.ffmpeg)
         self.cache_dir = os.path.expanduser(args.cache)
         self.background = args.background
@@ -1220,7 +1292,8 @@ class Playout:
         means the reason is in the log every 15 seconds until it is fixed,
         which beats a screen fed to the wrong box.
         """
-        card = resolve_device(self.device, list_sinks(self.ffmpeg))
+        card = pick_device(self.device, list_sinks(self.ffmpeg),
+                           load_choice(self.device_file))
         if card["id"] != self.device or card["name"] != self.device:
             self.log(f"using {card['name']} ({card['id']})")
         self.device = card["id"]
@@ -1337,11 +1410,20 @@ def build_parser():
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--url",
                         help="the link from Narthex TV -> Screens -> Copy link "
-                             "(required except with --list-devices / --identify)")
-    parser.add_argument("--device", default="UltraStudio Express Monitor 3G",
-                        help="which card: the ID from --list-devices (best: it "
-                             "never changes), or its name. A name two cards "
-                             "share is refused rather than guessed.")
+                             "(required except with --choose-device / --list-devices / --identify)")
+    parser.add_argument("--device",
+                        help="which card, by ID (from --list-devices) or name. "
+                             "Not needed after --choose-device: the remembered "
+                             "card is used, and an ID given here overrides it. "
+                             "A name two cards share is refused rather than "
+                             "guessed.")
+    parser.add_argument("--choose-device", action="store_true",
+                        help="put a numbered test pattern on every card, ask "
+                             "which number is on the narthex TV, and remember "
+                             "that card. Run it once, in a terminal.")
+    parser.add_argument("--device-file", default=DEFAULT_DEVICE_FILE,
+                        help="where the chosen card is remembered. Give each "
+                             "screen its own when one Mac drives two.")
     parser.add_argument("--list-devices", action="store_true",
                         help="print every Blackmagic output with its ID, and stop")
     parser.add_argument("--identify", metavar="ID",
@@ -1387,13 +1469,131 @@ def list_devices(args):
         raise SystemExit("No Blackmagic output was found. Check the cable and "
                          "that Desktop Video is installed.")
     print("Blackmagic outputs (use the ID with --device):\n" + describe_cards(cards))
+    chosen = load_choice(os.path.expanduser(args.device_file))
+    if chosen:
+        gone = "" if any(c["id"] == chosen["id"] for c in cards) else "  (NOT ATTACHED)"
+        print(f"Remembered for this screen: {chosen['id']}  {chosen['name']}{gone}")
+    else:
+        print("No card is remembered yet: run --choose-device.")
     return 0
+
+
+def stop_patterns(running):
+    for process in running:
+        if process.poll() is None:
+            process.terminate()
+    for process in running:
+        try:
+            process.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            # A pattern left holding a card would stop the playout opening it.
+            process.kill()
+            process.wait(timeout=5)
+
+
+def choose_device(args, ask=input, start=subprocess.Popen, settle=2.0, out=print):
+    """
+    Pick the card for this screen by looking at the televisions, and save it.
+
+    Every card shows a test pattern carrying its number at the same time, so
+    it is one look at the narthex TV and one keypress. Without drawtext the
+    pattern cannot be labelled, so the cards are lit one at a time instead.
+    """
+    ffmpeg = which_ffmpeg(args.ffmpeg)
+    path = os.path.expanduser(args.device_file)
+    cards = list_sinks(ffmpeg)
+    if not cards:
+        raise SystemExit("No Blackmagic output was found. Check the cable and "
+                         "that Desktop Video is installed.")
+    if ask is input and sys.stdin.isatty():
+        # An ffmpeg killed while it held the terminal leaves it in raw mode,
+        # and the shell keeps it that way: Return then sends ^M, which input()
+        # does not take for the end of a line, so the prompt never answers.
+        subprocess.run(["stty", "sane"], check=False)
+    try:
+        width, height, fps = parse_mode(args.mode)
+    except ValueError as exc:
+        raise SystemExit(str(exc))
+
+    def remember(card):
+        save_choice(path, card)
+        out(f"Remembered {card['name']} ({card['id']}) in {path}.\n"
+            "playout.py uses it from now on; under launchd it picks it up at "
+            "its next restart, within 15 seconds if it was failing.")
+        return 0
+
+    if len(cards) == 1:
+        out("Only one card is attached.")
+        return remember(cards[0])
+
+    font = find_font() if has_filter(ffmpeg, "drawtext") else None
+    cache = os.path.expanduser(args.cache)
+    os.makedirs(cache, exist_ok=True)
+
+    def light(number, card):
+        label_file = None
+        if font:
+            label_file = os.path.join(cache, f"choose-{number}.txt")
+            with open(label_file, "w", encoding="utf-8") as handle:
+                handle.write(f"THIS IS CARD {number}\n{card['name']}\n{card['id']}")
+        # Never the terminal's stdin. ffmpeg reads keys from it (q quits) and
+        # switches it to raw mode, so with a pattern running the answer typed
+        # at the prompt went to an ffmpeg instead and the prompt sat there.
+        return start(identify_command(ffmpeg, card["id"], width, height, fps,
+                                      None, font, label_file, args.codec),
+                     stdin=subprocess.DEVNULL)
+
+    busy = ("did not open: something is holding it. If the playout is "
+            "running, stop it first (launchctl unload -w "
+            "~/Library/LaunchAgents/com.grmc.narthextv-playout.plist) and "
+            "load it again afterwards.")
+
+    if not font:
+        out("This ffmpeg cannot draw a label, so the cards light one at a time.")
+        for number, card in enumerate(cards, 1):
+            running = [light(number, card)]
+            try:
+                time.sleep(settle)
+                if running[0].poll() is not None:
+                    out(f"  {number}. {card['name']} {busy}")
+                    continue
+                answer = ask(f"A test pattern is on card {number}, {card['name']} "
+                             f"({card['id']}). Is it on the narthex TV? [y/n/q] ")
+            finally:
+                stop_patterns(running)
+            if answer.strip().lower().startswith("y"):
+                return remember(card)
+            if answer.strip().lower().startswith("q"):
+                break
+        out("Nothing was changed.")
+        return 1
+
+    running = [light(number, card) for number, card in enumerate(cards, 1)]
+    try:
+        time.sleep(settle)
+        for number, (card, process) in enumerate(zip(cards, running), 1):
+            note = "" if process.poll() is None else "  -- " + busy
+            out(f"  {number}. {card['name']}  {card['id']}{note}")
+        while True:
+            answer = ask(f"Each card is showing its number. Which number is on "
+                         f"the narthex TV? [1-{len(cards)}, q to cancel] ").strip().lower()
+            if answer.startswith("q"):
+                out("Nothing was changed.")
+                return 1
+            if answer.isdigit() and 1 <= int(answer) <= len(cards):
+                break
+    except (EOFError, KeyboardInterrupt):
+        out("\nNothing was changed.")
+        return 1
+    finally:
+        stop_patterns(running)
+    return remember(cards[int(answer) - 1])
 
 
 def identify(args, seconds=30):
     ffmpeg = which_ffmpeg(args.ffmpeg)
     try:
-        card = resolve_device(args.identify, list_sinks(ffmpeg))
+        card = pick_device(args.identify, list_sinks(ffmpeg), None)
         width, height, fps = parse_mode(args.mode)
     except ValueError as exc:
         raise SystemExit(str(exc))
@@ -1421,6 +1621,8 @@ def main(argv=None):
     args = build_parser().parse_args(argv)
     if args.list_devices:
         return list_devices(args)
+    if args.choose_device:
+        return choose_device(args)
     if args.identify:
         return identify(args)
     if not args.url:
