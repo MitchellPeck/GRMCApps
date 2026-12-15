@@ -140,6 +140,11 @@ services:
       # signature. Both empty = as before. See DEPLOY.md, "Signed identity headers".
       AUTH_HEADER_SECRET: "${AUTH_HEADER_SECRET:-}"
       AUTH_HEADER_ENFORCE: "${AUTH_HEADER_ENFORCE:-}"
+      # Approved graphics from the platform's Sign-off instead of the old
+      # Approvals app. Both empty = the old app, as before. See DEPLOY.md,
+      # "Approvals has moved to the platform".
+      PLATFORM_APPROVALS_URL: "${PLATFORM_APPROVALS_URL:-}"
+      PLATFORM_APPROVALS_TOKEN: "${SOCIALPOSTS_PLATFORM_APPROVALS_TOKEN:-}"
       # Sermon recordings (uploaded for Sunday recap posts) and their transcripts.
       SOCIALPOSTS_DATA_DIR: "/data"
       WHISPER_REST_URL: "http://whisper:9000"
@@ -198,6 +203,9 @@ services:
       APPROVALS_DB_NAME: "${APPROVALS_DB_NAME}"
       AUTH_HEADER_SECRET: "${AUTH_HEADER_SECRET:-}"
       AUTH_HEADER_ENFORCE: "${AUTH_HEADER_ENFORCE:-}"
+      # 1 = look, don't change: Sign-off has moved to the platform's admin.
+      # Empty = as before. See DEPLOY.md, "Approvals has moved to the platform".
+      APPROVALS_READ_ONLY: "${APPROVALS_READ_ONLY:-}"
     depends_on:
       postgres:
         condition: service_healthy
@@ -374,6 +382,11 @@ services:
       # the screen. Over the internal network with the user's identity
       # forwarded, never by reaching into the approvals database.
       APPROVALS_URL: "http://approvals:3000"
+      # ...or, with both of these set, from the platform's Sign-off with this
+      # app's own service credential. Both empty = the old app, as before. See
+      # DEPLOY.md, "Approvals has moved to the platform".
+      PLATFORM_APPROVALS_URL: "${PLATFORM_APPROVALS_URL:-}"
+      PLATFORM_APPROVALS_TOKEN: "${NARTHEXTV_PLATFORM_APPROVALS_TOKEN:-}"
       NARTHEXTV_MAX_FILE_MB: "${NARTHEXTV_MAX_FILE_MB:-3072}"
       NARTHEXTV_MAX_FILES: "${NARTHEXTV_MAX_FILES:-20}"
       NARTHEXTV_CONVERT_TIMEOUT_MS: "${NARTHEXTV_CONVERT_TIMEOUT_MS:-2700000}"

@@ -209,6 +209,66 @@ Things to know:
 
 ---
 
+## Approvals has moved to the platform
+
+Sign-off now lives in the GRMC Online admin (its runbook: `docs/platform-setup.md`
+section 25 in that repo). Three settings in `.env` on the always-on Mac move
+this stack over. With none of them set, everything here behaves as before.
+
+Do these after the platform's own steps (database, api and admin deployed, the
+hub's requests copied across), and after the images built from this change have
+reached the host.
+
+1. In the admin's Team -> Service access, issue two credentials of kind Hub with
+   "Read approved graphics (Narthex TV, Social Posts)": one for Narthex TV, one
+   for Social Posts. Each is shown once.
+2. In `.env` on the always-on Mac (and nowhere else):
+
+   ```bash
+   PLATFORM_APPROVALS_URL=https://api.grmc.app/service/approvals/approved
+   NARTHEXTV_PLATFORM_APPROVALS_TOKEN=<Narthex TV's credential>
+   SOCIALPOSTS_PLATFORM_APPROVALS_TOKEN=<Social Posts' credential>
+   APPROVALS_READ_ONLY=1
+   ```
+
+   Inside each container the token is `PLATFORM_APPROVALS_TOKEN`; the compose
+   file hands each app its own.
+3. Apply it (new env vars need a `compose up`, Watchtower can't do this):
+
+   ```bash
+   git pull
+   docker compose -f docker-compose.yml -f docker-compose.remote.yml up -d
+   ```
+
+4. Check: in Narthex TV, "Add from Approvals..." lists the approved
+   graphics and one imports; in Social Posts, a post's "Add from Approvals"
+   lists them and an attached one shows its thumbnail; the old Approvals app
+   shows its "moved" banner, still lists old requests, and offers no forms.
+
+What to expect:
+
+- A copied request keeps its number, so graphics already attached in Social
+  Posts still show. New ones on the platform start at 100000.
+- The platform's list is every approved graphic, whoever is asking: the
+  credential is the app's, not the person's (the old app's list was the same for
+  every signed-in person).
+- If the platform can't be read (it is down, or a credential was revoked), the
+  apps say they couldn't reach Approvals, as they do today when the old app is
+  down. They never show an empty list instead, and never fall back to the old
+  app by themselves.
+- `PLATFORM_APPROVALS_URL` must be a plain `https://` address. Anything else is
+  refused with a message naming the variable, and the token is not sent.
+- The tokens are secrets: they live only in `.env` (so they are in the
+  backup's `config.tgz` with the rest of it). To replace one, revoke it in Team, issue another,
+  edit `.env` and run the `compose up` again.
+
+**Going back:** remove (or comment out) `PLATFORM_APPROVALS_URL` and
+`APPROVALS_READ_ONLY` in `.env` and run the same `compose up`. The apps read the
+old Approvals app again and it accepts changes again. Requests made on the
+platform in between are not in the old app.
+
+---
+
 ## Backups
 
 `scripts/backup.sh` takes a full backup of the running stack on the always-on
