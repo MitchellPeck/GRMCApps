@@ -45,15 +45,36 @@ document.querySelectorAll('.tab').forEach(function(t){
 // Only a hub administrator can change the approver roster (the server refuses
 // anyone else), so everyone else sees the list without the controls.
 var isHubAdmin=false;
+// With APPROVALS_READ_ONLY=1 the server refuses every change (Sign-off has moved
+// to the GRMC Online admin), so the page shows a banner and offers no forms.
+var readOnly=false;
 function applyRosterAccess(){
-  document.getElementById('roster-add').hidden=!isHubAdmin;
-  document.getElementById('roster-admin-note').hidden=isHubAdmin;
+  document.getElementById('roster-add').hidden=readOnly || !isHubAdmin;
+  var note=document.getElementById('roster-admin-note');
+  note.hidden=isHubAdmin && !readOnly;
+  if(readOnly) note.textContent='The roster is kept as it was. Approvers are now chosen in the GRMC Online admin.';
+}
+function applyReadOnly(){
+  if(!readOnly) return;
+  document.getElementById('readonly-banner').hidden=false;
+  var tab=document.querySelector('[data-tab="new"]'); if(tab) tab.hidden=true;
+  document.getElementById('btn-new').disabled=true;
+  document.getElementById('btn-roster').disabled=true;
+  if(document.getElementById('p-new').classList.contains('active')) switchTab('inbox');
 }
 function loadMe(){
   api('/api/me').then(function(m){
     document.getElementById('me-label').textContent = m.name || m.email || '';
     isHubAdmin=!!m.isAdmin;
+    var was=readOnly;
+    readOnly=!!m.readOnly;
+    applyReadOnly();
     applyRosterAccess();
+    // Lists drawn before this answer may still offer the decision and upload forms.
+    if(readOnly && !was){
+      if(document.getElementById('p-inbox').classList.contains('active')) loadList('inbox');
+      if(document.getElementById('p-sent').classList.contains('active')) loadList('sent');
+    }
     if(document.getElementById('p-settings').classList.contains('active')) loadRoster();
   }).catch(function(){});
 }
@@ -93,7 +114,7 @@ function renderDetail(d, mode){
   if(latest.note) h+='<div class="ver">Latest note: '+esc(latest.note)+'</div>';
   h+=logHtml(d.events);
 
-  if(mode==='inbox' && r.status==='pending'){
+  if(!readOnly && mode==='inbox' && r.status==='pending'){
     h+='<div class="field" style="margin-top:12px"><label>Comment (required to request changes)</label>'
       +'<textarea id="cmt-'+r.id+'" placeholder="Optional for approve/reject"></textarea></div>'
       +'<div class="btn-row">'
@@ -102,7 +123,7 @@ function renderDetail(d, mode){
       +'<button class="btn btn-danger btn-sm" onclick="decide('+r.id+',\'reject\')">Reject</button>'
       +'<span id="amsg-'+r.id+'"></span></div>';
   }
-  if(mode==='sent' && r.status==='changes_requested'){
+  if(!readOnly && mode==='sent' && r.status==='changes_requested'){
     h+='<div class="field" style="margin-top:12px"><label>Upload new version</label>'
       +'<input type="file" id="nv-file-'+r.id+'" accept="image/png,image/jpeg,image/webp,image/gif,application/pdf" style="margin-bottom:8px">'
       +'<input type="text" id="nv-note-'+r.id+'" placeholder="What changed (optional)"></div>'
@@ -121,7 +142,7 @@ function loadList(box){
   api('/api/requests?box='+box).then(function(res){
     if(!res.ok){ el.innerHTML='<div class="alert alert-err">'+esc(res.error)+'</div>'; return; }
     if(!res.requests.length){
-      el.innerHTML='<div class="empty">'+(box==='inbox'?'Nothing awaiting your approval.':'You have not submitted any requests yet.')+'</div>';
+      el.innerHTML='<div class="empty">'+(box==='inbox'?'Nothing awaiting your approval.':(readOnly?'You did not submit any requests here.':'You have not submitted any requests yet.'))+'</div>';
       return;
     }
     // Fetch full detail per request so previews + logs render.
@@ -204,7 +225,7 @@ function loadRoster(){
     el.innerHTML = res.roster.map(function(p){
       return '<div class="roster-row'+(p.active?'':' off')+'">'
         +'<div><div class="roster-name">'+esc(p.name)+'</div><div class="roster-email">'+esc(p.email)+'</div></div>'
-        +(isHubAdmin ? '<button class="btn-sm" onclick="toggleRoster('+p.id+','+(!p.active)+')">'+(p.active?'Deactivate':'Reactivate')+'</button>' : (p.active?'':'<span class="hint">Inactive</span>'))
+        +(isHubAdmin && !readOnly ? '<button class="btn-sm" onclick="toggleRoster('+p.id+','+(!p.active)+')">'+(p.active?'Deactivate':'Reactivate')+'</button>' : (p.active?'':'<span class="hint">Inactive</span>'))
         +'</div>';
     }).join('');
   });
