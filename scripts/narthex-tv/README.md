@@ -58,46 +58,54 @@ nothing to log in to.
 #    see "Getting an ffmpeg that builds" below.
 ./build-ffmpeg-decklink.sh ~/Downloads/Blackmagic_DeckLink_SDK_12.4.2
 
-# 2. Find the card's ID, and check it is the one wired to the narthex TV.
-./playout.py --list-devices
-./playout.py --identify '<ID>'     # labelled test pattern on that card, 30s
+# 2. Choose the card wired to the narthex TV. Once; it is remembered.
+./playout.py --choose-device
 
 # 3. Run it. Note the loopback URL -- Screens -> Copy local link.
 ./playout.py --url 'http://127.0.0.1:3010/player?t=<token>' \
-             --device '<ID>' \
              --mode 1920x1080@59.94 \
              --ffmpeg ~/.local/bin/ffmpeg-decklink
 ```
 
 #### More than one UltraStudio on the Mac
 
-`--device` takes the card's **ID**, as `--list-devices` prints it, or its name.
-Use the ID. With two of the same model attached, the driver numbers their names
--- `UltraStudio Express Monitor 3G (1)` and `(2)` -- in the order it found them,
+With two of the same model attached, the driver numbers their names --
+`UltraStudio Express Monitor 3G (1)` and `(2)` -- in the order it found them,
 so the numbers can swap after a reboot or a replug, and the bare name that
-worked with one card now matches neither. The ID belongs to the unit and does
-not move.
-
-A name that two cards answer to is refused, with both IDs in the message,
-rather than guessed. Under launchd that line repeats in
-`/tmp/narthex-playout.err.log` every 15 seconds until `--device` is fixed.
-
-To find out which card is wired to which television:
+worked with one card now matches neither. Each card also has an **ID**, which
+is what gets remembered.
 
 ```sh
 launchctl unload -w ~/Library/LaunchAgents/com.grmc.narthextv-playout.plist
-./playout.py --list-devices
-./playout.py --identify '<ID>'     # that card shows a test pattern for 30s
+./playout.py --choose-device
+launchctl load -w ~/Library/LaunchAgents/com.grmc.narthextv-playout.plist
 ```
 
-The pattern carries the card's name and ID in large type, and a running
-counter so a frozen card cannot pass for a working one. Put the right ID in
-the plist after `--device`, then `launchctl load -w` it again.
+Every card puts up a moving test pattern reading `THIS IS CARD 1`, `CARD 2`...
+at the same time. Look at the narthex TV, type the number on it, and that
+card's ID is saved in
+`~/Library/Application Support/GRMC/narthex-tv/device.json`. From then on
+`playout.py` opens that card with no `--device` at all -- and a LaunchAgent
+that still passes the bare model name keeps working, because the remembered
+card settles which of the two it means. (The unload is only needed when the
+playout is actually holding a card; one that is failing every 15 seconds
+because it cannot tell the two apart is holding neither.)
+
+- `--device '<ID>'` still overrides the remembered card.
+- `--list-devices` prints every card's ID and which one is remembered;
+  `--identify '<ID>'` shows a pattern on one card for 30 seconds.
+- If the remembered card is not attached, the playout refuses to start rather
+  than use the other one, and says so in `/tmp/narthex-playout.err.log` every
+  15 seconds. An ID that changed because the box was moved to another port is
+  fixed by running `--choose-device` again.
+- A name two cards answer to, with nothing remembered, is refused with both IDs
+  in the message, rather than guessed.
 
 Driving both televisions means two copies of the LaunchAgent, each with its own
-`Label`, `--device`, screen link (**Screens → New screen**), log paths and
-`--cache` directory -- the clock and footer files live in the cache, and two
-runs sharing one would draw each other's.
+`Label`, screen link (**Screens → New screen**), log paths, `--cache` directory
+and `--device-file` (choose each with
+`--choose-device --device-file <its file>`) -- the clock and footer files live
+in the cache, and two runs sharing one would draw each other's.
 
 #### Match the SDK to the driver, and build current FFmpeg
 

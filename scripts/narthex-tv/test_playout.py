@@ -22,6 +22,7 @@ import threading
 import time
 import types
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import playout  # noqa: E402
@@ -891,6 +892,117 @@ class ChoosingTheCard(unittest.TestCase):
         graph = command[command.index("-vf") + 1]
         self.assertIn("textfile=/tmp/a\\:b.txt", graph)
         self.assertNotIn(":text=", graph)
+
+    # ── the remembered card ────────────────────────────────────────────────
+
+    A = {"id": "41:00000000:00a1b2c3", "name": "UltraStudio Express Monitor 3G (1)"}
+    B = {"id": "42:00000000:00d4e5f6", "name": "UltraStudio Express Monitor 3G (2)"}
+
+    def test_a_choice_is_saved_and_read_back(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "deep", "device.json")
+            self.assertIsNone(playout.load_choice(path))
+            playout.save_choice(path, self.B)
+            self.assertEqual(playout.load_choice(path), self.B)
+            with open(path, "w") as handle:
+                handle.write("not json")
+            self.assertIsNone(playout.load_choice(path))
+
+    def test_the_remembered_card_is_used_when_no_device_is_given(self):
+        self.assertEqual(playout.pick_device(None, self.cards, self.B), self.B)
+
+    def test_the_remembered_card_settles_a_name_two_cards_share(self):
+        # The LaunchAgent written before the second unit arrived.
+        self.assertEqual(
+            playout.pick_device("UltraStudio Express Monitor 3G", self.cards, self.B),
+            self.B)
+
+    def test_an_id_on_the_command_line_outranks_the_remembered_card(self):
+        self.assertEqual(playout.pick_device(self.A["id"], self.cards, self.B), self.A)
+
+    def test_a_name_that_is_another_card_outranks_the_remembered_one(self):
+        self.assertEqual(
+            playout.pick_device("UltraStudio Express Monitor 3G (1)", self.cards, self.B),
+            self.A)
+
+    def test_a_remembered_card_that_is_gone_is_never_swapped_for_another(self):
+        with self.assertRaises(playout.DeviceError) as caught:
+            playout.pick_device(None, [self.A], self.B)
+        self.assertIn("--choose-device", str(caught.exception))
+        self.assertIn(self.B["id"], str(caught.exception))
+
+    def test_with_nothing_remembered_two_cards_are_still_refused(self):
+        with self.assertRaises(playout.DeviceError) as caught:
+            playout.pick_device(None, self.cards, None)
+        self.assertIn("--choose-device", str(caught.exception))
+
+    def test_one_card_and_nothing_remembered_just_works(self):
+        self.assertEqual(playout.pick_device(None, [self.A], None), self.A)
+
+    def test_an_unlistable_ffmpeg_is_handed_the_remembered_id(self):
+        self.assertEqual(playout.pick_device(None, None, self.B)["id"], self.B["id"])
+
+    def choose(self, answers, sinks=TWO_SINKS, drawtext=True, dead=()):
+        """Run --choose-device against a stand-in ffmpeg; returns what happened."""
+        started, said = [], []
+
+        class Pattern:
+            def __init__(self, command):
+                self.command = command
+                self.stopped = False
+                started.append(self)
+            def poll(self):
+                return 1 if (self.stopped or self.command[-1] in dead) else None
+            def terminate(self):
+                self.stopped = True
+            def wait(self, timeout=None):
+                return 0
+
+        replies = iter(answers)
+        with tempfile.TemporaryDirectory() as folder:
+            args = playout.build_parser().parse_args([
+                "--choose-device", "--mode", "4x4@30",
+                "--device-file", os.path.join(folder, "device.json"),
+                "--cache", os.path.join(folder, "cache")])
+            with mock.patch.object(playout, "which_ffmpeg", lambda name: "ffmpeg"), \
+                 mock.patch.object(playout, "list_sinks", lambda f: playout.parse_sinks(sinks)), \
+                 mock.patch.object(playout, "has_filter", lambda f, n: drawtext), \
+                 mock.patch.object(playout, "find_font", lambda: "/font.ttf"):
+                code = playout.choose_device(args, ask=lambda prompt: next(replies),
+                                             start=Pattern, settle=0, out=said.append)
+            return code, playout.load_choice(args.device_file), started, "\n".join(said)
+
+    def test_choosing_lights_every_card_and_remembers_the_answer(self):
+        code, saved, started, _ = self.choose(["7", "2"])
+        self.assertEqual(code, 0)
+        self.assertEqual(saved, self.B)
+        self.assertEqual([p.command[-1] for p in started], [self.A["id"], self.B["id"]])
+        # Until answered, not for thirty seconds; and both cards are let go.
+        self.assertNotIn("-t", started[0].command)
+        self.assertTrue(all(p.stopped for p in started))
+
+    def test_cancelling_changes_nothing_and_releases_the_cards(self):
+        code, saved, started, _ = self.choose(["q"])
+        self.assertEqual(code, 1)
+        self.assertIsNone(saved)
+        self.assertTrue(all(p.stopped for p in started))
+
+    def test_a_card_something_else_holds_is_pointed_out(self):
+        _, _, _, said = self.choose(["1"], dead=(self.B["id"],))
+        self.assertIn("launchctl unload", said)
+
+    def test_a_single_card_is_remembered_without_asking(self):
+        code, saved, started, _ = self.choose(
+            [], sinks="  41:00000000:00a1b2c3 [UltraStudio Express Monitor 3G] (video)\n")
+        self.assertEqual((code, started), (0, []))
+        self.assertEqual(saved["id"], self.A["id"])
+
+    def test_without_a_label_the_cards_light_one_at_a_time(self):
+        code, saved, started, _ = self.choose(["n", "y"], drawtext=False)
+        self.assertEqual(code, 0)
+        self.assertEqual(saved, self.B)
+        self.assertNotIn("-vf", started[0].command)
+        self.assertTrue(all(p.stopped for p in started))
 
     def test_the_command_line_offers_listing_and_identifying(self):
         args = playout.build_parser().parse_args(["--list-devices"])
