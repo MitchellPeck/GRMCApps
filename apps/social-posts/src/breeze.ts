@@ -1,6 +1,6 @@
 import { Pool, PoolClient } from "pg";
 import { getSetting } from "./settings";
-import type { FetchFn } from "./gracenotes/mail";
+import type { FetchFn } from "./mail";
 
 export interface BreezeConfig { subdomain: string; apiKey: string }
 export interface BreezeCalendar { id: string; name: string }

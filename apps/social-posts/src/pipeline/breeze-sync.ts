@@ -3,7 +3,7 @@
 // event Breeze stops returning is only flagged, and only when its calendar
 // was read successfully this run.
 import { Pool, PoolClient } from "pg";
-import type { FetchFn } from "../gracenotes/mail";
+import type { FetchFn } from "../mail";
 import { BreezeInstance, listInstances, loadBreezeConfig, tickedCalendars } from "../breeze";
 import { addDays } from "../dates";
 import { getSetting, setSetting } from "../settings";

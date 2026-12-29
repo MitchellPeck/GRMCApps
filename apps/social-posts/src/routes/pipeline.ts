@@ -29,7 +29,7 @@ import {
 } from "../pipeline/recurring";
 import { pool } from "../db";
 import { Pool } from "pg";
-import { FetchFn, sendMail } from "../gracenotes/mail";
+import { FetchFn, sendMail } from "../mail";
 import { listCalendars, loadBreezeConfig, tickedCalendars } from "../breeze";
 import { applyRulesToEvent, listSeries, setSeriesMode, syncBreeze } from "../pipeline/breeze-sync";
 import { createRule, deleteRule, listRules, updateRule } from "../pipeline/checklist-repo";

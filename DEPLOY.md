@@ -192,8 +192,9 @@ With neither set, everything behaves exactly as it did before.
 2. Check each app opens and saves; that the narthex TV still plays (the player
    page and `/api/player/*` carry their own token and are left open, as is the
    playout port on `127.0.0.1:3010`); and that the Social Posts links that carry
-   a token still answer (the Claude connector `/mcp/…`, the calendar feed
-   `/ical/…`, the Grace Notes link `/gn/…`).
+   a token still answer (the Claude connector `/mcp/…` and the calendar feed
+   `/ical/…`; both answer 410 once Social Posts is read-only, see "Social has
+   moved to the platform").
 
 **Going back:** remove the `AUTH_HEADER_ENFORCE` line and run `up -d` again.
 
@@ -266,6 +267,62 @@ What to expect:
 `APPROVALS_READ_ONLY` in `.env` and run the same `compose up`. The apps read the
 old Approvals app again and it accepts changes again. Requests made on the
 platform in between are not in the old app.
+
+---
+
+## Social has moved to the platform
+
+Social Posts now lives in the GRMC Online admin, in its Social section (the
+day's whole order, with the copy of the old app's posts before and after, is
+GRMC Online's `docs/platform-setup.md` section 35, "The cut-over"). One setting
+in `.env` on the always-on Mac freezes the old app. With it unset, the app
+behaves exactly as before.
+
+With `SOCIALPOSTS_READ_ONLY=1`:
+
+- every request that isn't a read (GET, HEAD, OPTIONS) answers 403 with one
+  sentence saying Social has moved; so do the YouTube sign-in link and its
+  callback, which store a token on a GET;
+- none of the app's clocks starts (repeating posts, the publish check with its
+  Metricool sync, the Breeze sync, the Monday/Thursday digest), and the
+  one-time catch-ups at start-up don't run either: the app neither sends,
+  syncs nor emails;
+- the calendar feeds (`/ical/…`) and the Claude connector (`/mcp/…`), and the
+  reads that hand out their links, answer 410;
+- the page shows a banner saying Social is now in the GRMC Online admin, and
+  offers no New post button. Everything it holds can still be looked at.
+
+To freeze it, after the image built from this change has reached the host:
+
+1. In `.env` on the always-on Mac (and nowhere else):
+
+   ```bash
+   SOCIALPOSTS_READ_ONLY=1
+   ```
+
+   The compose file hands it to the `social-posts` service as
+   `SOCIALPOSTS_READ_ONLY`.
+2. Apply it (a new env var needs a `compose up`, Watchtower can't do this):
+
+   ```bash
+   git pull
+   docker compose -f docker-compose.yml -f docker-compose.remote.yml up -d social-posts
+   ```
+
+3. Check: `docker compose logs social-posts` says "read-only
+   (SOCIALPOSTS_READ_ONLY=1): no catch-ups and no clocks"; the page shows the
+   "moved" banner; saving anything says Social has moved; a calendar link
+   answers 410.
+
+**Going back:** remove (or comment out) `SOCIALPOSTS_READ_ONLY` in `.env` and
+run the same `compose up`. The clocks start again, and its next Metricool sync
+reads the planner, which is the truth for everything sent from either side. The
+platform's own going-back steps (`SOCIAL_SENDS` off first) are in its runbook:
+two systems never send at once.
+
+The Grace Notes remnant (the contributor pages under `/gn/`, their 15-minute
+clock and the Grace Notes tab) is gone from this app; its `gn_*` tables are
+left in the `socialposts` database and go with it.
 
 ---
 

@@ -2,7 +2,7 @@
 // and which events have nothing planned. One plain-text email per owner, sent once per due slot.
 import { Pool } from "pg";
 import { DEFAULT_TZ, addDays, formatMonthDayYear, localDateIn, localTimeIn, weekdayOf } from "../dates";
-import { FetchFn, sendMail } from "../gracenotes/mail";
+import { FetchFn, sendMail } from "../mail";
 import { getSetting, setSetting } from "../settings";
 import { GAP_THRESHOLDS } from "./config";
 import { DONE_MEDIA, READY_STATUSES } from "./rules";

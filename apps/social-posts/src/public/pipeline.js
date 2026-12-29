@@ -190,13 +190,13 @@ function render() {
   });
   // The filters only narrow the calendar. Settings has no use for New post either.
   $('pl-filters').hidden = r.view !== 'calendar';
-  document.querySelector('.pl-toolbar').hidden = r.view === 'settings' || r.view === 'gracenotes';
+  document.querySelector('.pl-toolbar').hidden = r.view === 'settings';
+  // Read-only (Social has moved to the GRMC Online admin): nothing new can be made here.
+  document.querySelector('[data-act=new-post]').hidden = !!(S.me && S.me.readOnly);
   var main = $('pl-main');
-  if (r.view !== 'gracenotes') main.onclick = main.onsubmit = main.onkeydown = null; // GraceNotes sets these on the shared container
   if (r.view !== 'event' && r.view !== 'group') S.eventGraphics = {};
   var views = { dashboard: renderDashboard, calendar: renderCalendar, board: renderBoard, events: renderEvents, event: renderEvent, group: renderGroup,
-    gap: renderGapList, recurring: renderRecurring, mine: renderMine, settings: renderSettings,
-    gracenotes: function(m, a){ return window.GraceNotes.render(m, a); } };
+    gap: renderGapList, recurring: renderRecurring, mine: renderMine, settings: renderSettings };
   // Returned so callers can act once the view has finished drawing.
   return (views[r.view] || renderDashboard)(main, r.arg).catch(function(e){
     main.innerHTML = '<div class="alert alert-err">Couldn’t load this view: '+esc(e.message)+'</div>';
@@ -2294,14 +2294,16 @@ function renderMine(main) {
   var me = S.me && S.me.email;
   if (!me) { main.innerHTML = '<p class="empty">Sign in through the hub to see your work.</p>'; return Promise.resolve(); }
   var today = S.meta.today;
+  // Read-only: the calendar and connector links answer 410, so they aren't asked for or shown.
+  var ro = !!S.me.readOnly;
   return Promise.all([
     api('GET', '/api/pipeline/content' + qs({ ownerEmail: me, from: addDays(today, -7) })),
     api('GET', '/api/pipeline/content' + qs({ ownerEmail: me, undated: 1 })),
     api('GET', '/api/pipeline/media' + qs({ assigneeEmail: me, status: 'needed,scheduled' })),
     api('GET', '/api/pipeline/media' + qs({ status: 'needed,scheduled', to: addDays(today, 21) })),
     api('GET', '/api/pipeline/media' + qs({ status: 'needed', unscheduled: 1 })),
-    api('GET', '/api/pipeline/ical'),
-    api('GET', '/api/mcp'),
+    ro ? Promise.resolve(null) : api('GET', '/api/pipeline/ical'),
+    ro ? Promise.resolve(null) : api('GET', '/api/mcp'),
   ]).then(function(res){
     var open = function(i){ return i.status !== 'published' && i.status !== 'cancelled'; };
     var posts = res[0].items.concat(res[1].items).filter(open);
@@ -2328,6 +2330,11 @@ function renderMine(main) {
       return '<div class="field"><label for="'+id+'">'+label+'</label><div class="pl-copyrow"><input id="'+id+'" type="text" readonly value="'+esc(url)+'">'
         + '<button class="btn-sm" type="button" data-act="copy" data-target="'+id+'">Copy</button></div></div>';
     };
+    if (ro) {
+      main.innerHTML = html + '<section class="card"><h3 class="ct">Calendar and Claude links</h3>'
+        + '<p class="pl-under hint">This app’s calendar links and Claude connector links stopped working when Social moved to the GRMC Online admin. Connect Claude to the platform’s connector instead.</p></section>';
+      return;
+    }
     html += '<section class="card"><h3 class="ct">Posts and capture days on your phone</h3>'
       + '<p class="pl-under hint">Subscribe in Apple Calendar or Google Calendar (“add from URL”). They update as plans change. Anyone with a link can see what’s on it, so share them only with the team.</p>'
       + feedRow('ical-posts', 'Every post', feed.postsUrl)
@@ -2397,16 +2404,11 @@ function renderSettings(main, arg) {
       +   '<div class="row2"><div class="field"><label for="st-r2s">Secret access key</label><input id="st-r2s" type="text" name="r2SecretAccessKey" autocomplete="off"></div>'
       +   '<div class="field"><label for="st-r2b">Bucket</label><input id="st-r2b" type="text" name="r2Bucket" placeholder="grmc-media"></div></div>'
       +   '<div class="field"><label for="st-r2u">Public base URL</label><input id="st-r2u" type="text" name="r2PublicBaseUrl" placeholder="https://media.grmc.app"></div></section>'
-      + '<section class="card"><h3 class="ct">Grace Notes email</h3>'
+      + '<section class="card"><h3 class="ct">Email</h3>'
       +   '<div class="field"><label for="st-rk">Resend API key</label><input id="st-rk" type="text" name="resendKey" autocomplete="off" placeholder="re_…">'+keyHint(s.hasResend, 'A key')+'</div>'
-      +   '<div class="row2"><div class="field"><label for="st-mf">From address</label><input id="st-mf" type="text" name="mailFrom" value="'+esc(s.mailFrom)+'" placeholder="Grace Notes &lt;notes@example.org&gt;"></div>'
+      +   '<div class="row2"><div class="field"><label for="st-mf">From address</label><input id="st-mf" type="text" name="mailFrom" value="'+esc(s.mailFrom)+'" placeholder="Social Posts &lt;social@example.org&gt;"></div>'
       +   '<div class="field"><label for="st-pb">Public link base</label><input id="st-pb" type="text" name="publicBaseUrl" value="'+esc(s.publicBaseUrl)+'" placeholder="https://social.example.org"></div></div>'
-      +   '<div class="row2"><div class="field"><label for="st-gd">Send day</label><select id="st-gd" name="gnSendDow">'
-      +   DOW.map(function(n, i){ return '<option value="'+i+'"'+(Number(s.gnSendDow) === i ? ' selected' : '')+'>'+n+'</option>'; }).join('')+'</select></div>'
-      +   '<div class="field"><label for="st-gc">Create issue at</label><input id="st-gc" type="time" name="gnCreateAt" value="'+esc(s.gnCreateAt)+'"></div></div>'
-      +   '<div class="row2"><div class="field"><label for="st-gr">Reminder at</label><input id="st-gr" type="time" name="gnRemindAt" value="'+esc(s.gnRemindAt)+'"></div>'
-      +   '<div class="field"><label for="st-gl">Deadline at</label><input id="st-gl" type="time" name="gnDeadlineAt" value="'+esc(s.gnDeadlineAt)+'"></div></div>'
-      +   '<div class="hint">The issue is created, reminded and closed on the three days before the send day, at these times.</div></section>'
+      +   '<div class="hint">The digest below is sent with this key and From address.</div></section>'
       + '<div class="pl-form-msg" id="st-msg"></div>'
       + '<div class="btn-row"><button class="btn btn-primary" type="submit">Save settings</button></div></form>'
       + breezeSettingsHtml(s);
@@ -2433,7 +2435,7 @@ function lockTechnicalSetup(root) {
   Array.prototype.forEach.call(root.querySelectorAll('[data-act=load-podcasts],[data-act=load-brands],[data-act=yt-disconnect]'), function(el){ el.disabled = true; });
   Array.prototype.forEach.call(root.querySelectorAll('a[href="/api/youtube/connect"]'), function(el){ el.remove(); });
   root.insertAdjacentHTML('afterbegin', '<div class="alert alert-warn">Keys and connections (the greyed-out boxes) can only be changed by a hub administrator. '
-    + 'You can still change the house voice, default post time and timezone, the Grace Notes schedule, the Breeze owner and calendars, and the checklist rules.</div>');
+    + 'You can still change the house voice, default post time and timezone, the Breeze owner and calendars, and the checklist rules.</div>');
 }
 
 // ── Settings: Breeze, checklist rules, repeating events ──────────────────────
@@ -2506,7 +2508,7 @@ function breezeSettingsHtml(s) {
       + '<div id="bz-series-list"><p class="hint">Loading…</p></div></section>';
   }
   html += '<section class="card"><h3 class="ct">Reminder email</h3>'
-    + '<p class="hint pl-under">Monday and Thursday at 8am, everyone with something coming up gets one email: what’s overdue, what’s due this week, new events from Breeze, and events with nothing planned. It uses the Resend key and From address under Grace Notes email.</p>'
+    + '<p class="hint pl-under">Monday and Thursday at 8am, everyone with something coming up gets one email: what’s overdue, what’s due this week, new events from Breeze, and events with nothing planned. It uses the Resend key and From address under Email.</p>'
     + '<div class="btn-row"><button class="btn btn-secondary" type="button" data-act="digest-test">Send me a test reminder</button></div></section>';
   return html + '</div>';
 }
@@ -3210,6 +3212,8 @@ Promise.all([api('GET', '/api/pipeline/meta'), refreshEvents(), loadPeople(),
              api('GET', '/api/me').catch(function(){ return { email: '' }; })]).then(function(res){
   S.meta = res[0];
   S.me = res[3];
+  // With SOCIALPOSTS_READ_ONLY=1 the server refuses every change: say where Social lives now.
+  if (S.me.readOnly) $('readonly-banner').hidden = false;
   renderFilters();
   render();
 }).catch(function(e){

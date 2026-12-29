@@ -1,6 +1,5 @@
 import { Pool, PoolClient } from "pg";
 import { DEFAULT_VOICE } from "./pipeline/drafting-seed";
-import { loadSchedule } from "./gracenotes/clock";
 
 export async function getSetting(pool: Pool | PoolClient, key: string): Promise<string> {
   const r = await pool.query("SELECT value FROM settings WHERE key = $1", [key]);
@@ -38,10 +37,6 @@ export interface SettingsView {
   hasResend: boolean;
   mailFrom: string;
   publicBaseUrl: string;
-  gnSendDow: number;
-  gnCreateAt: string;
-  gnRemindAt: string;
-  gnDeadlineAt: string;
   hasBreeze: boolean;
   breezeSubdomain: string;
   breezeCalendars: string[];
@@ -65,7 +60,6 @@ export async function getSettingsView(pool: Pool): Promise<SettingsView> {
   const r2Bucket = await getSetting(pool, "r2_bucket");
   const bzToken = await getSetting(pool, "buzzsprout_api_token");
   const bzPodcast = await getSetting(pool, "buzzsprout_podcast_id");
-  const sched = await loadSchedule(pool);
   const breezeSub = await getSetting(pool, "breeze_subdomain");
   let breezeCalendars: string[] = [];
   try {
@@ -107,10 +101,6 @@ export async function getSettingsView(pool: Pool): Promise<SettingsView> {
     hasResend: !!(await getSetting(pool, "resend_api_key")),
     mailFrom: await getSetting(pool, "mail_from"),
     publicBaseUrl: await getSetting(pool, "public_base_url"),
-    gnSendDow: sched.sendDow,
-    gnCreateAt: sched.createAt,
-    gnRemindAt: sched.remindAt,
-    gnDeadlineAt: sched.deadlineAt,
     hasBreeze: !!(breezeSub && (await getSetting(pool, "breeze_api_key"))),
     breezeSubdomain: breezeSub,
     breezeCalendars,
