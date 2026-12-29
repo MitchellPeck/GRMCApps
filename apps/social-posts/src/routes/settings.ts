@@ -32,10 +32,6 @@ interface SaveBody {
   resendKey?: string;
   mailFrom?: string;
   publicBaseUrl?: string;
-  gnSendDow?: number | string | null;
-  gnCreateAt?: string;
-  gnRemindAt?: string;
-  gnDeadlineAt?: string;
   breezeSubdomain?: string;
   breezeKey?: string;
   breezeDefaultOwner?: string;
@@ -43,23 +39,6 @@ interface SaveBody {
   breezeCalendarNames?: Record<string, string>;
 }
 
-function parseSchedule(s: SaveBody): string | { dow?: string; times: Record<string, string | undefined> } {
-  let dow: string | undefined;
-  if (s.gnSendDow !== undefined && s.gnSendDow !== "") {
-    const raw = s.gnSendDow === null ? "" : String(s.gnSendDow).trim();
-    const d = Number(raw);
-    if (raw === "" || !Number.isInteger(d) || d < 0 || d > 6) return "Send day must be 0 (Sunday) to 6 (Saturday).";
-    dow = String(d);
-  }
-  const times: Record<string, string | undefined> = {};
-  for (const [field, key] of [["gnCreateAt", "gn_create_at"], ["gnRemindAt", "gn_remind_at"], ["gnDeadlineAt", "gn_deadline_at"]] as const) {
-    const v = s[field]?.trim();
-    if (!v) continue;
-    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(v)) return "Times must look like 18:00.";
-    times[key] = v;
-  }
-  return { dow, times };
-}
 export async function settingsRoutes(app: FastifyInstance, opts: { db?: Pool } = {}): Promise<void> {
   const pool = opts.db ?? appPool;
   app.get("/api/settings", async () => {
@@ -71,16 +50,14 @@ export async function settingsRoutes(app: FastifyInstance, opts: { db?: Pool } =
   });
 
   // Anyone with the app can save the everyday settings (house voice, default
-  // post time, the Grace Notes schedule, which Breeze calendars come in). Keys
+  // post time, which Breeze calendars come in). Keys
   // and connections are a hub administrator's: see settings-access.ts.
   app.post("/api/settings", async (req, reply) => {
     try {
       const s = (req.body ?? {}) as SaveBody;
       if (!getIdentity(req).isAdmin && (await changesTechnicalSetup(pool, s as Record<string, unknown>)))
         return reply.code(403).send({ ok: false, error: TECHNICAL_ONLY_ERROR });
-      // Validate every schedule field before any write, so a bad request saves nothing.
-      const schedule = parseSchedule(s);
-      if (typeof schedule === "string") return { ok: false, error: schedule };
+      // Validate every field before any write, so a bad request saves nothing.
       let breezeSub: string | undefined;
       if (s.breezeSubdomain && s.breezeSubdomain.trim()) {
         const c = cleanSubdomain(s.breezeSubdomain);
@@ -148,7 +125,6 @@ export async function settingsRoutes(app: FastifyInstance, opts: { db?: Pool } =
         await setSetting(pool, "mail_from", s.mailFrom.trim());
       if (s.publicBaseUrl && s.publicBaseUrl.trim())
         await setSetting(pool, "public_base_url", s.publicBaseUrl.trim().replace(/\/+$/, ""));
-      for (const [key, v] of Object.entries(schedule.times)) if (v !== undefined) await setSetting(pool, key, v);
       if (breezeSub) await setSetting(pool, "breeze_subdomain", breezeSub);
       if (s.breezeKey && s.breezeKey.trim())
         await setSetting(pool, "breeze_api_key", s.breezeKey.trim());
@@ -161,7 +137,6 @@ export async function settingsRoutes(app: FastifyInstance, opts: { db?: Pool } =
       }
       if (calendars) await setSetting(pool, "breeze_calendars", JSON.stringify(calendars));
       if (names) await setSetting(pool, "breeze_calendar_names", JSON.stringify(names));
-      if (schedule.dow !== undefined) await setSetting(pool, "gn_send_dow", schedule.dow);
       return { ok: true };
     } catch (e) {
       return { ok: false, error: (e as Error).message };

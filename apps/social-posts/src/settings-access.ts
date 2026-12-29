@@ -3,7 +3,7 @@
 // changed by a hub administrator: anyone else could point a saved key at their
 // own account, or swap in one of theirs. Everything else in Settings stays open
 // to everyone with the app: the house voice, default post time and timezone,
-// the Grace Notes schedule, which Breeze calendars come in and who owns them.
+// which Breeze calendars come in and who owns them.
 //
 // None of these values is ever sent back out (settings.ts getSettingsView
 // returns flags and a short hint for the keys).

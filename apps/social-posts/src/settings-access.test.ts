@@ -58,7 +58,7 @@ test("staff cannot save a key, a token or a connection, and nothing is written",
 test("staff can still save the everyday settings", async () => {
   const r = await save(staff, {
     houseVoice: "Be brief.", defaultPostTime: "10:30", defaultTimezone: "America/Chicago",
-    gnSendDow: 4, gnCreateAt: "18:00", breezeDefaultOwner: "owner@x.org",
+    breezeDefaultOwner: "owner@x.org",
     breezeCalendars: ["1", "2"], breezeCalendarNames: { "1": "Main", "2": "Choir" },
   });
   assert.equal(r.statusCode, 200);
@@ -66,7 +66,6 @@ test("staff can still save the everyday settings", async () => {
   assert.equal(await getSetting(pool, "house_voice"), "Be brief.");
   assert.equal(await getSetting(pool, "default_post_time"), "10:30");
   assert.equal(await getSetting(pool, "default_timezone"), "America/Chicago");
-  assert.equal(await getSetting(pool, "gn_send_dow"), "4");
   assert.equal(await getSetting(pool, "breeze_default_owner"), "owner@x.org");
   assert.equal(await getSetting(pool, "breeze_calendars"), '["1","2"]');
 });
